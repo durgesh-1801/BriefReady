@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-21T14:41:23Z",
+  "title": "Design System: BriefReady",
+  "extensions": {
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" }
+    ],
+    "shadows": [
+      { "name": "active-navigation", "value": "0 1px 1px rgba(30,35,40,0.04)", "purpose": "Subtle separation on active desktop navigation." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "description": "Primary action with navy fill and white text.",
+      "html": "<button class=\"ds-button-primary\">Analyze request</button>",
+      "css": ".ds-button-primary { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 6px; padding: 8px 16px; background: #344d67; color: #fff; font: 500 14px Inter, ui-sans-serif, system-ui, sans-serif; transition: background-color 150ms; } .ds-button-primary:hover { background: #293f57; } .ds-button-primary:focus-visible { outline: 2px solid #344d67; outline-offset: 2px; } .ds-button-primary:disabled { cursor: not-allowed; opacity: .7; background: #5f6b74; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "description": "Secondary action on paper with a neutral border.",
+      "html": "<button class=\"ds-button-secondary\">Clear</button>",
+      "css": ".ds-button-secondary { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #c9c9c2; border-radius: 6px; padding: 8px 16px; background: #fffefa; color: #242a31; font: 500 14px Inter, ui-sans-serif, system-ui, sans-serif; transition: background-color 150ms; } .ds-button-secondary:hover { background: #f1f0eb; } .ds-button-secondary:focus-visible { outline: 2px solid #344d67; outline-offset: 2px; } .ds-button-secondary:disabled { cursor: not-allowed; opacity: .7; color: #5f6b74; }"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "description": "Text-labeled semantic status pill.",
+      "html": "<span class=\"ds-status-confirmed\">Confirmed</span>",
+      "css": ".ds-status-confirmed, .ds-status-unclear, .ds-status-missing { min-height: 24px; display: inline-flex; align-items: center; border: 1px solid; border-radius: 9999px; padding: 0 10px; font: 500 12px Inter, ui-sans-serif, system-ui, sans-serif; } .ds-status-confirmed { border-color: rgba(40,99,66,.2); background: #eaf3ed; color: #286342; } .ds-status-unclear { border-color: rgba(139,91,12,.2); background: #fbf2df; color: #8b5b0c; } .ds-status-missing { border-color: rgba(147,77,76,.2); background: #f7e9e7; color: #934d4c; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "description": "Labeled text control with paper fill and navy focus border.",
+      "html": "<label class=\"ds-field\"><span>Project name</span><input type=\"text\"></label>",
+      "css": ".ds-field { display: grid; gap: 8px; color: #242a31; font: 500 14px Inter, ui-sans-serif, system-ui, sans-serif; } .ds-field input { min-height: 40px; width: 100%; border: 1px solid #c9c9c2; border-radius: 6px; padding: 0 14px; background: #fffefa; color: #242a31; font: 400 14px Inter, ui-sans-serif, system-ui, sans-serif; transition: border-color 150ms; } .ds-field input:hover { border-color: #5f6b74; } .ds-field input:focus-visible { border-color: #344d67; outline: 2px solid #344d67; outline-offset: 2px; }"
+    },
+    {
+      "name": "Paper Panel",
+      "kind": "card",
+      "description": "Bordered paper surface used for forms and workspace sections.",
+      "html": "<section class=\"ds-panel\">Workspace content</section>",
+      "css": ".ds-panel { border: 1px solid #dfded8; border-radius: 6px; padding: 16px; background: #fffefa; color: #242a31; } @media (min-width: 640px) { .ds-panel { padding: 24px; } }"
+    },
+    {
+      "name": "Section Header",
+      "kind": "custom",
+      "description": "Eyebrow, title, and description separated from page content by a rule.",
+      "html": "<header class=\"ds-section-header\"><p>Request intake</p><h1>New analysis</h1><div>Start with the client's original words.</div></header>",
+      "css": ".ds-section-header { display: flex; flex-direction: column; gap: 20px; border-bottom: 1px solid #dfded8; padding-bottom: 24px; } .ds-section-header p { margin: 0 0 8px; color: #344d67; font: 600 12px Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; } .ds-section-header h1 { margin: 0; color: #242a31; font: 600 30px/1.2 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -.035em; } .ds-section-header div { margin-top: 8px; max-width: 36rem; color: #53606b; font: 400 14px/24px Inter, ui-sans-serif, system-ui, sans-serif; } @media (min-width: 640px) { .ds-section-header { flex-direction: row; align-items: flex-end; justify-content: space-between; } .ds-section-header h1 { font-size: 34.4px; } .ds-section-header div { font-size: 16px; } }"
+    }
+  ]
+}
