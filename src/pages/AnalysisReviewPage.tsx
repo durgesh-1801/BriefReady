@@ -61,23 +61,55 @@ function formatLineNumber(line: number): string {
   return String(line).padStart(2, '0')
 }
 
+interface IndexedSpan {
+  key: string
+  tag: string
+  anchorId: string
+  start: number
+  end: number
+  status: Classification
+}
+
 interface IndexedEvidence {
   tagsByKey: Map<string, string>
   statusByAnchorId: Map<string, Classification>
+  spans: IndexedSpan[]
 }
 
 function buildEvidenceIndex(result: AnalysisResult): IndexedEvidence {
   const tagsByKey = new Map<string, string>()
   const statusByAnchorId = new Map<string, Classification>()
+  const spanByAnchorId = new Map<string, IndexedSpan>()
   let counter = 1
 
   const register = (evidence: Evidence, status: Classification) => {
     const key = evidenceKey(evidence)
-    if (!tagsByKey.has(key)) {
-      tagsByKey.set(key, `E${counter}`)
+    let tag = tagsByKey.get(key)
+    if (!tag) {
+      tag = `E${counter}`
       counter += 1
+      tagsByKey.set(key, tag)
     }
-    statusByAnchorId.set(evidenceAnchorId(evidence), status)
+    const anchorId = evidenceAnchorId(evidence)
+    const previousStatus = statusByAnchorId.get(anchorId)
+    const nextStatus: Classification = previousStatus === 'unclear' || status === 'unclear' ? 'unclear' : 'confirmed'
+    statusByAnchorId.set(anchorId, nextStatus)
+
+    if (validateEvidence(evidence, result.originalRequest).valid) {
+      const existing = spanByAnchorId.get(anchorId)
+      if (existing) {
+        existing.status = nextStatus
+      } else {
+        spanByAnchorId.set(anchorId, {
+          key,
+          tag,
+          anchorId,
+          start: evidence.start,
+          end: evidence.end,
+          status: nextStatus,
+        })
+      }
+    }
   }
 
   for (const req of result.confirmedRequirements) {
@@ -91,7 +123,7 @@ function buildEvidenceIndex(result: AnalysisResult): IndexedEvidence {
     register(conflict.second.evidence, 'unclear')
   }
 
-  return { tagsByKey, statusByAnchorId }
+  return { tagsByKey, statusByAnchorId, spans: Array.from(spanByAnchorId.values()) }
 }
 
 interface LineSegment {
@@ -104,34 +136,41 @@ interface LineSegment {
 
 function splitPartsIntoLines(
   parts: ReturnType<typeof buildSourceTextParts>,
-  sourceEvidence: readonly Evidence[],
   index: IndexedEvidence,
 ): LineSegment[][] {
-  const anchorToTag = new Map<string, string>()
-  for (const ev of sourceEvidence) {
-    const tag = index.tagsByKey.get(evidenceKey(ev))
-    if (tag) anchorToTag.set(evidenceAnchorId(ev), tag)
-  }
-
   const lines: LineSegment[][] = [[]]
+  let offset = 0
+
   for (const part of parts) {
-    const status: Classification = part.evidenceIds.some((id) => index.statusByAnchorId.get(id) === 'unclear')
+    const partStart = offset
+    const partEnd = offset + part.text.length
+    offset = partEnd
+
+    const coveringSpans = index.spans.filter((span) => span.start <= partStart && span.end >= partEnd)
+    const status: Classification = coveringSpans.some((span) => span.status === 'unclear')
       ? 'unclear'
       : 'confirmed'
+    const startIds = Array.from(new Set(
+      index.spans.filter((span) => span.start === partStart).map((span) => span.anchorId),
+    ))
     const endTags = part.highlighted
-      ? Array.from(new Set(part.evidenceIds.map((id) => anchorToTag.get(id)).filter((t): t is string => Boolean(t))))
+      ? Array.from(new Set(
+          index.spans.filter((span) => span.end === partEnd).map((span) => span.tag),
+        ))
       : []
 
     const chunks = part.text.split('\n')
     for (let i = 0; i < chunks.length; i += 1) {
       const chunk = chunks[i] ?? ''
       if (i > 0) lines.push([])
-      if (chunk.length > 0 || !part.highlighted) {
+      const segStartIds = i === 0 ? startIds : []
+      const segEndTags = i === chunks.length - 1 ? endTags : []
+      if (chunk.length > 0 || !part.highlighted || segStartIds.length > 0 || segEndTags.length > 0) {
         lines[lines.length - 1]!.push({
           text: chunk,
           highlighted: part.highlighted,
-          evidenceIds: i === 0 ? part.evidenceIds : [],
-          endTags: i === chunks.length - 1 ? endTags : [],
+          evidenceIds: segStartIds,
+          endTags: segEndTags,
           status,
         })
       }
@@ -207,7 +246,13 @@ function RequirementRow({
 }) {
   const firstEvidence = requirement.classification === 'missing' ? undefined : requirement.evidence[0]
   const firstValidation = firstEvidence ? validateEvidence(firstEvidence, originalRequest) : null
-  const firstTag = firstEvidence ? tagsByKey.get(evidenceKey(firstEvidence)) : undefined
+  const evidenceTags = requirement.classification === 'missing'
+    ? []
+    : Array.from(new Set(
+        requirement.evidence
+          .map((evidence) => tagsByKey.get(evidenceKey(evidence)))
+          .filter((tag): tag is string => Boolean(tag)),
+      ))
   const lineRef = firstEvidence ? formatLineNumber(computeLineNumber(originalRequest, firstEvidence.start)) : null
 
   return (
@@ -229,13 +274,13 @@ function RequirementRow({
             )}
           </div>
         </div>
-        <span className="flex shrink-0 items-center gap-2 pt-0.5">
-          {firstTag && (
-            <span className="rounded-[4px] border border-[#222225] bg-[#0E0E10] px-1.5 py-0.5 font-mono text-[10px] text-[#8A8A91]">
-              {firstTag}
+        <span className="flex shrink-0 items-center gap-1.5 pt-0.5">
+          {evidenceTags.map((tag) => (
+            <span key={tag} className="rounded-[4px] border border-[#222225] bg-[#0E0E10] px-1.5 py-0.5 font-mono text-[10px] text-[#8A8A91]">
+              {tag}
             </span>
-          )}
-          <span aria-hidden="true" className="font-mono text-[11px] text-[#8A8A91] transition-transform duration-150 group-open:rotate-180">
+          ))}
+          <span aria-hidden="true" className="ml-0.5 font-mono text-[11px] text-[#8A8A91] transition-transform duration-150 group-open:rotate-180">
             ⌄
           </span>
         </span>
@@ -304,7 +349,7 @@ function SourceRequestPane({ result, index }: { result: AnalysisResult; index: I
     ...result.contradictions.flatMap((conflict) => [conflict.first.evidence, conflict.second.evidence]),
   ]
   const parts = buildSourceTextParts(result.originalRequest, sourceEvidence)
-  const lines = splitPartsIntoLines(parts, sourceEvidence, index)
+  const lines = splitPartsIntoLines(parts, index)
 
   return (
     <section id="original-request" className="flex min-w-0 flex-col scroll-mt-6" aria-labelledby="source-request-heading">
@@ -318,11 +363,11 @@ function SourceRequestPane({ result, index }: { result: AnalysisResult; index: I
           </h2>
         </div>
         <span className="font-mono text-[11px] text-[#8A8A91]">
-          {lines.length} lines · {result.projectType.replaceAll('-', ' ')}
+          {lines.length} {lines.length === 1 ? 'line' : 'lines'} · {result.projectType.replaceAll('-', ' ')}
         </span>
       </div>
 
-      <div className="overflow-x-auto px-5 py-4 font-mono text-[13px] leading-7 text-[#B4B4BC]">
+      <div className="scrollbar-subtle overflow-x-auto px-5 py-4 font-mono text-[13px] leading-7 text-[#B4B4BC]">
         {lines.map((segments, lineIndex) => (
           <div key={`line-${lineIndex}`} className="flex items-baseline">
             <span aria-hidden="true" className="w-8 shrink-0 select-none pr-3 text-right text-[11px] text-[#8A8A91]/50">
@@ -337,7 +382,9 @@ function SourceRequestPane({ result, index }: { result: AnalysisResult; index: I
                 return (
                   <span key={`seg-${lineIndex}-${segIndex}`}>
                     {seg.evidenceIds.map((id) => <span key={id} id={id} className="scroll-mt-4" aria-hidden="true" />)}
-                    <mark className={`border-b-2 bg-transparent pb-0.5 text-[#ECECEF] ${underlineClass}`}>{seg.text}</mark>
+                    {seg.text.length > 0 && (
+                      <mark className={`border-b-2 bg-transparent pb-0.5 text-[#ECECEF] ${underlineClass}`}>{seg.text}</mark>
+                    )}
                     {seg.endTags.map((tag) => (
                       <span
                         key={`${tag}-${segIndex}`}
@@ -429,7 +476,7 @@ export function AnalysisReviewPage({ result, onNavigateToBrief }: AnalysisReview
         <PlaceholderPanel
           label="Review workspace"
           heading="No analysis to review yet"
-          description="Run an analysis from the New Analysis page to see source-linked requirements and unresolved decisions here."
+          description="Run an analysis from the New analysis page to see source-linked requirements and unresolved decisions here."
         />
       </div>
     )
@@ -486,7 +533,7 @@ export function AnalysisReviewPage({ result, onNavigateToBrief }: AnalysisReview
             <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">
               Findings
             </p>
-            <div role="tablist" aria-label="Filter findings" className="mt-2.5 flex items-center gap-5 overflow-x-auto">
+            <div role="tablist" aria-label="Filter findings" className="scrollbar-subtle mt-2.5 flex items-center gap-4 overflow-x-auto overflow-y-hidden sm:gap-5">
               {filterTabs.map((tab) => {
                 const active = filter === tab.id
                 return (

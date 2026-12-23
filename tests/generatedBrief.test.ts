@@ -295,7 +295,7 @@ describe('generated brief workspace', () => {
     for (const action of ['Copy brief', 'Copy checklist', 'Copy questions', 'Copy all', 'Download .md', 'Print / Save PDF']) {
       assert.ok(markup.includes(action), `Expected the ${action} action to remain available`)
     }
-    assert.match(markup, /class="[^"]*bg-navy text-white[^"]*"[^>]*>Copy all</u)
+    assert.match(markup, /class="[^"]*bg-\[#ECECEF\] text-\[#0E0E10\][^"]*"[^>]*>Copy all</u)
   })
 
   it('gives evidence disclosures comfortable touch areas and visible keyboard focus', () => {

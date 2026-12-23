@@ -38,7 +38,7 @@ describe('analysis review workspace', () => {
   it('renders the empty review state', () => {
     const markup = render(null)
     assert.match(markup, /No analysis to review yet/u)
-    assert.match(markup, /Run an analysis from the New Analysis page/u)
+    assert.match(markup, /Run an analysis from the New analysis page/u)
   })
 
   it('renders real requirement data and counts from an analysis result', () => {
@@ -152,5 +152,34 @@ describe('analysis review workspace', () => {
     assert.equal(returned.page, 'new-analysis')
     assert.strictEqual(returned.result, result)
     assert.equal(returned.result?.originalRequest, result.originalRequest)
+  })
+
+  it('pluralizes line count and places overlapping evidence tags at each span end', () => {
+    const singleLine = analyzeRequest("Need a 5-page portfolio site for my photography on WordPress by 30 Jan. I'll send the photos.")
+    const markup = render(singleLine)
+
+    assert.match(markup, /1 line ·/u)
+    assert.doesNotMatch(markup, /1 lines ·/u)
+    assert.match(markup, /<mark[^>]*>5-<\/mark><\/span><span><span id="source-evidence-9-13"[^>]*><\/span><mark[^>]*>page<\/mark><span[^>]*>E6<\/span>/u)
+    assert.match(markup, /<mark[^>]*>portfolio site<\/mark><span[^>]*>E4<\/span>/u)
+    assert.match(markup, /<mark[^>]*> for my photography<\/mark><span[^>]*>E5<\/span>/u)
+    assert.match(markup, />E4<\/span><span[^>]*>E5<\/span>/u)
+  })
+
+  it('keeps the source anchor when a highlighted span starts with a newline', () => {
+    const result = analyzeRequest('Build a\nwebsite.')
+    const website = result.confirmedRequirements.find((item) => item.description === 'website')
+    assert.ok(website)
+    const start = result.originalRequest.indexOf('\nwebsite')
+    const end = start + '\nwebsite'.length
+    website.evidence[0] = {
+      quote: '\nwebsite',
+      start,
+      end,
+      sourceReference: website.evidence[0]!.sourceReference,
+    }
+
+    const markup = render(result)
+    assert.match(markup, new RegExp(`id="source-evidence-${start}-${end}"`, 'u'))
   })
 })

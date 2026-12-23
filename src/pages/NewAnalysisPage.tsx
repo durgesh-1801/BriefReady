@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { SAMPLE_REQUESTS } from '../data/sampleRequests.ts'
 import { Button } from '../components/Button.tsx'
 import { StatusLegend } from '../components/StatusLegend.tsx'
@@ -28,24 +28,33 @@ export function NewAnalysisPage({
 }: NewAnalysisPageProps) {
   const errorMessageRef = useRef<HTMLParagraphElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
   const requestHasValidationError = Boolean(error) && !validateClientRequest(request).valid
+  const activeError = error ?? fileError
   useEffect(() => {
-    focusRequestError(error, errorMessageRef.current)
-  }, [error])
+    focusRequestError(activeError, errorMessageRef.current)
+  }, [activeError])
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setFileError(null)
     if (!isAnalyzing) onAnalyze()
   }
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0]
     if (!file) return
+    setFileError(null)
     const reader = new FileReader()
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         onRequestChange(reader.result.slice(0, MAX_REQUEST_LENGTH))
+      } else {
+        setFileError('The selected file could not be read as text. Try a plain-text file.')
       }
+    }
+    reader.onerror = () => {
+      setFileError('The selected file could not be read. Check the file permissions and try again.')
     }
     reader.readAsText(file)
     event.currentTarget.value = ''
@@ -82,14 +91,16 @@ export function NewAnalysisPage({
             <label htmlFor="sample-request" className="block text-[13px] font-medium text-[#ECECEF]">
               Sample request
             </label>
-            <p className="text-[11px] text-[#8A8A91]">Use a sample request</p>
             <select
               id="sample-request"
               value=""
               disabled={isAnalyzing}
               onChange={(event) => {
                 const sample = SAMPLE_REQUESTS.find((item) => item.id === event.currentTarget.value)
-                if (sample) onSelectSample(sample.request)
+                if (sample) {
+                  setFileError(null)
+                  onSelectSample(sample.request)
+                }
               }}
               className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] transition-[border-color] duration-150 hover:border-[#323236] focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -116,7 +127,10 @@ export function NewAnalysisPage({
               disabled={isAnalyzing}
               aria-describedby="request-count request-error"
               aria-invalid={requestHasValidationError}
-              onChange={(event) => onRequestChange(event.currentTarget.value)}
+              onChange={(event) => {
+                setFileError(null)
+                onRequestChange(event.currentTarget.value)
+              }}
               placeholder={'From: Rohan Mehta <rohan@jaipurcraft.in>\nSubject: Website Redesign / Artisan E-commerce\n\nHi team, Rohan here from Jaipur Craft Co. We need a fast mobile-first checkout with UPI and Razorpay. Budget is ₹15-20L, timeline 12 weeks.'}
               rows={10}
               className="block min-h-60 w-full resize-y rounded-[6px] border border-[#222225] bg-[#0E0E10] px-4 py-3 font-mono text-[13px] leading-6 text-[#ECECEF] placeholder:text-[#8A8A91]/60 transition-[border-color] duration-150 hover:border-[#323236] focus:border-[#ECECEF] focus:outline-none"
@@ -148,18 +162,28 @@ export function NewAnalysisPage({
                 Attach file
               </Button>
               {(request || hasResult) && (
-                <Button type="button" variant="quiet" disabled={isAnalyzing} onClick={onClear}>
+                <Button
+                  type="button"
+                  variant="quiet"
+                  disabled={isAnalyzing}
+                  onClick={() => {
+                    setFileError(null)
+                    onClear()
+                  }}
+                >
                   Clear
                 </Button>
               )}
             </div>
 
             <div className="min-h-5 text-[12px] leading-5 text-[#8A8A91]">
-              {error ? (
-                <p ref={errorMessageRef} id="request-error" role="alert" tabIndex={-1} className="rounded-[4px] font-medium text-[#C26458] focus:outline-2 focus:outline-offset-2 focus:outline-[#ECECEF]">
-                  {error} {requestHasValidationError
-                    ? 'Correct the request above and submit it again.'
-                    : 'Your original request is preserved above. Review it and try again.'}
+              {activeError ? (
+                <p ref={errorMessageRef} id="request-error" role="alert" tabIndex={-1} className="rounded-[6px] border border-[#C26458]/45 bg-[#141417] px-2.5 py-1 font-medium text-[#D48379] focus:outline-2 focus:outline-offset-2 focus:outline-[#C26458]">
+                  {fileError && !error
+                    ? fileError
+                    : `${activeError} ${requestHasValidationError
+                      ? 'Correct the request above and submit it again.'
+                      : 'Your original request is preserved above. Review it and try again.'}`}
                 </p>
               ) : isAnalyzing ? (
                 <p id="request-error" role="status" aria-live="polite">Analyzing the request...</p>

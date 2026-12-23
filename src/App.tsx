@@ -32,7 +32,7 @@ function App() {
   }
 
   return (
-    <AppShell activePage={state.page} onNavigate={(page) => dispatch({ type: 'navigate', page })}>
+    <AppShell activePage={state.page} hasResult={state.result !== null} onNavigate={(page) => dispatch({ type: 'navigate', page })}>
       {state.page === 'new-analysis' && (
         <NewAnalysisPage
           request={state.request}

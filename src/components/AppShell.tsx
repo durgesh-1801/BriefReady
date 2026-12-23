@@ -4,6 +4,7 @@ export type WorkspacePage = 'new-analysis' | 'review' | 'brief'
 
 interface AppShellProps {
   activePage: WorkspacePage
+  hasResult?: boolean
   onNavigate: (page: WorkspacePage) => void
   children: ReactNode
 }
@@ -25,14 +26,14 @@ function Brand() {
   )
 }
 
-function Navigation({ activePage, onNavigate, mobile = false }: Pick<AppShellProps, 'activePage' | 'onNavigate'> & { mobile?: boolean }) {
+function Navigation({ activePage, hasResult = false, onNavigate, mobile = false }: Pick<AppShellProps, 'activePage' | 'hasResult' | 'onNavigate'> & { mobile?: boolean }) {
   const activeIndex = NAV_ITEMS.findIndex((item) => item.id === activePage)
 
   return (
-    <nav aria-label="Workspace navigation" className={mobile ? 'flex gap-1 overflow-x-auto px-4 pb-2' : 'space-y-0.5'}>
+    <nav aria-label="Workspace navigation" className={mobile ? 'scrollbar-subtle flex gap-1 overflow-x-auto px-3 pb-2' : 'space-y-0.5'}>
       {NAV_ITEMS.map((item, index) => {
         const active = item.id === activePage
-        const completed = index < activeIndex
+        const completed = hasResult && index < activeIndex
         return (
           <button
             key={item.id}
@@ -40,7 +41,7 @@ function Navigation({ activePage, onNavigate, mobile = false }: Pick<AppShellPro
             aria-current={active ? 'page' : undefined}
             onClick={() => onNavigate(item.id)}
             className={mobile
-              ? `flex min-h-9 shrink-0 items-center gap-2 rounded-[6px] px-3 text-[13px] font-medium transition-[border-color,opacity,background-color] duration-150 ${
+              ? `flex min-h-9 flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[12px] font-medium transition-[border-color,opacity,background-color] duration-150 ${
                   active
                     ? 'border border-[#222225] bg-[#18181B] text-[#ECECEF]'
                     : 'border border-transparent text-[#8A8A91] hover:text-[#ECECEF]'
@@ -72,7 +73,7 @@ function Navigation({ activePage, onNavigate, mobile = false }: Pick<AppShellPro
   )
 }
 
-export function AppShell({ activePage, onNavigate, children }: AppShellProps) {
+export function AppShell({ activePage, hasResult = false, onNavigate, children }: AppShellProps) {
   const currentLabel = NAV_ITEMS.find((item) => item.id === activePage)?.label ?? 'Workspace'
   const currentNumber = NAV_ITEMS.find((item) => item.id === activePage)?.number ?? '01'
 
@@ -85,7 +86,7 @@ export function AppShell({ activePage, onNavigate, children }: AppShellProps) {
         <div className="mb-2 mt-7 px-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">
           Workspace
         </div>
-        <Navigation activePage={activePage} onNavigate={onNavigate} />
+        <Navigation activePage={activePage} hasResult={hasResult} onNavigate={onNavigate} />
         <div className="mt-auto border-t border-[#222225] px-2 pt-4">
           <p className="text-[11px] text-[#8A8A91]">Khushi · Durgesh · Kaustav</p>
           <p className="mt-1 font-mono text-[10px] text-[#8A8A91]/70">v1.1.0</p>
@@ -106,11 +107,11 @@ export function AppShell({ activePage, onNavigate, children }: AppShellProps) {
             </div>
           </div>
           <div className="border-t border-[#222225] lg:hidden">
-            <Navigation activePage={activePage} onNavigate={onNavigate} mobile />
+            <Navigation activePage={activePage} hasResult={hasResult} onNavigate={onNavigate} mobile />
           </div>
         </header>
 
-        <main className="print-main mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 sm:py-7 lg:px-8 lg:py-8">
+        <main className="print-main mx-auto w-full min-w-0 max-w-[1280px] flex-1 px-4 py-6 sm:px-6 sm:py-7 lg:px-8 lg:py-8">
           {children}
         </main>
       </div>

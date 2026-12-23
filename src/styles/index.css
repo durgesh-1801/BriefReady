@@ -74,6 +74,25 @@ a:focus-visible {
   display: none;
 }
 
+.scrollbar-subtle {
+  scrollbar-width: thin;
+  scrollbar-color: #323236 transparent;
+}
+
+.scrollbar-subtle::-webkit-scrollbar {
+  width: 6px;
+  height: 4px;
+}
+
+.scrollbar-subtle::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scrollbar-subtle::-webkit-scrollbar-thumb {
+  background-color: #323236;
+  border-radius: 9999px;
+}
+
 @media print {
   @page {
     size: A4;
@@ -149,10 +168,23 @@ a:focus-visible {
 
   p,
   li,
-  blockquote {
+  blockquote,
+  span,
+  dd,
+  dt,
+  label,
+  strong,
+  em,
+  code,
+  mark {
     orphans: 3;
     widows: 3;
     color: #26323d !important;
+  }
+
+  .print-document [class*="bg-[#"],
+  .print-surface [class*="bg-[#"] {
+    background: transparent !important;
   }
 
   details > * {
