@@ -16,18 +16,23 @@ const NAV_ITEMS: readonly { id: WorkspacePage; label: string; number: string }[]
 
 function Brand() {
   return (
-    <div className="flex items-center gap-3" aria-label="BriefReady">
-      <span className="grid size-9 place-items-center rounded-md bg-navy text-xs font-semibold tracking-tight text-white">BR</span>
-      <span className="text-[15px] font-semibold tracking-[-0.02em] text-ink">BriefReady</span>
+    <div className="flex items-center gap-2.5" aria-label="BriefReady">
+      <span className="grid size-7 place-items-center rounded-[6px] border border-[#323236] bg-[#18181B] font-mono text-[11px] font-medium tracking-tight text-[#ECECEF]">
+        BR
+      </span>
+      <span className="text-[14px] font-semibold tracking-[-0.02em] text-[#ECECEF]">BriefReady</span>
     </div>
   )
 }
 
 function Navigation({ activePage, onNavigate, mobile = false }: Pick<AppShellProps, 'activePage' | 'onNavigate'> & { mobile?: boolean }) {
+  const activeIndex = NAV_ITEMS.findIndex((item) => item.id === activePage)
+
   return (
-    <nav aria-label="Workspace navigation" className={mobile ? 'flex gap-1 overflow-x-auto px-4 pb-2' : 'space-y-1'}>
-      {NAV_ITEMS.map((item) => {
+    <nav aria-label="Workspace navigation" className={mobile ? 'flex gap-1 overflow-x-auto px-4 pb-2' : 'space-y-0.5'}>
+      {NAV_ITEMS.map((item, index) => {
         const active = item.id === activePage
+        const completed = index < activeIndex
         return (
           <button
             key={item.id}
@@ -35,11 +40,31 @@ function Navigation({ activePage, onNavigate, mobile = false }: Pick<AppShellPro
             aria-current={active ? 'page' : undefined}
             onClick={() => onNavigate(item.id)}
             className={mobile
-              ? `flex min-h-10 shrink-0 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors ${active ? 'bg-paper text-ink' : 'text-ink-muted hover:bg-paper/70 hover:text-ink'}`
-              : `flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-sm transition-colors ${active ? 'bg-paper text-ink shadow-[0_1px_1px_rgba(30,35,40,0.04)]' : 'text-ink-soft hover:bg-paper/70 hover:text-ink'}`}
+              ? `flex min-h-9 shrink-0 items-center gap-2 rounded-[6px] px-3 text-[13px] font-medium transition-[border-color,opacity,background-color] duration-150 ${
+                  active
+                    ? 'border border-[#222225] bg-[#18181B] text-[#ECECEF]'
+                    : 'border border-transparent text-[#8A8A91] hover:text-[#ECECEF]'
+                }`
+              : `flex min-h-9 w-full items-center justify-between rounded-[6px] px-2.5 text-left text-[13px] transition-[border-color,opacity,background-color] duration-150 ${
+                  active
+                    ? 'border border-[#222225] bg-[#18181B] font-medium text-[#ECECEF]'
+                    : 'border border-transparent text-[#8A8A91] hover:bg-[#141417] hover:text-[#ECECEF]'
+                }`}
           >
-            {!mobile && <span className={`text-[11px] tabular-nums ${active ? 'text-navy' : 'text-ink-muted'}`}>{item.number}</span>}
-            <span>{item.label}</span>
+            <span className="flex items-center gap-2.5">
+              {!mobile && (
+                <span className={`font-mono text-[11px] tabular-nums ${active ? 'text-[#ECECEF]' : 'text-[#8A8A91]'}`}>
+                  {item.number}
+                </span>
+              )}
+              <span>{item.label}</span>
+            </span>
+            {!mobile && active && (
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-[#D49A4A]" />
+            )}
+            {!mobile && !active && completed && (
+              <span aria-hidden="true" className="font-mono text-[11px] text-[#8A8A91]">✓</span>
+            )}
           </button>
         )
       })}
@@ -52,34 +77,40 @@ export function AppShell({ activePage, onNavigate, children }: AppShellProps) {
   const currentNumber = NAV_ITEMS.find((item) => item.id === activePage)?.number ?? '01'
 
   return (
-    <div className="print-root min-h-screen bg-canvas text-ink lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
-      <aside className="workspace-sidebar hidden border-r border-line bg-canvas px-5 py-7 lg:flex lg:flex-col">
-        <Brand />
-        <div className="mb-3 mt-12 px-3 text-[10px] font-semibold uppercase tracking-[0.17em] text-ink-muted">Workspace</div>
+    <div className="print-root min-h-screen bg-[#0E0E10] text-[#ECECEF] lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
+      <aside className="workspace-sidebar hidden border-r border-[#222225] bg-[#111113] px-3.5 py-4 lg:flex lg:flex-col">
+        <div className="px-1.5 py-1">
+          <Brand />
+        </div>
+        <div className="mb-2 mt-7 px-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">
+          Workspace
+        </div>
         <Navigation activePage={activePage} onNavigate={onNavigate} />
-        <div className="mt-auto border-t border-line pt-5">
-          <p className="text-xs font-medium text-ink-soft">BriefReady</p>
-          <p className="mt-1 text-xs text-ink-muted">Project intake and review</p>
+        <div className="mt-auto border-t border-[#222225] px-2 pt-4">
+          <p className="text-[11px] text-[#8A8A91]">Khushi · Durgesh · Kaustav</p>
+          <p className="mt-1 font-mono text-[10px] text-[#8A8A91]/70">v1.1.0</p>
         </div>
       </aside>
 
-      <div className="min-w-0">
-        <header className="workspace-navigation border-b border-line bg-canvas/95">
-          <div className="flex min-h-[68px] items-center justify-between px-4 sm:px-7 lg:px-10">
+      <div className="flex min-w-0 flex-col bg-[#0E0E10]">
+        <header className="workspace-navigation border-b border-[#222225] bg-[#0E0E10]">
+          <div className="flex min-h-[52px] items-center justify-between px-4 sm:px-6 lg:px-8">
             <div className="lg:hidden"><Brand /></div>
-            <div className="hidden text-sm text-ink-muted lg:block">
-              <span>Workspace</span><span className="mx-2 text-line-strong">/</span><span className="text-ink-soft">{currentLabel}</span>
+            <div className="hidden text-[13px] text-[#8A8A91] lg:flex lg:items-center">
+              <span>Workspace</span>
+              <span className="mx-2 text-[#323236]">/</span>
+              <span className="font-medium text-[#ECECEF]">{currentLabel}</span>
             </div>
-            <div className="text-xs tabular-nums text-ink-muted" aria-label={`Workspace section ${currentNumber} of 03`}>
-              {currentNumber}<span className="mx-1.5 text-line-strong">/</span>03
+            <div className="font-mono text-xs tabular-nums text-[#8A8A91]" aria-label={`Workspace section ${currentNumber} of 03`}>
+              {currentNumber}<span className="mx-1.5 text-[#323236]">/</span>03
             </div>
           </div>
-          <div className="border-t border-line/70 lg:hidden">
+          <div className="border-t border-[#222225] lg:hidden">
             <Navigation activePage={activePage} onNavigate={onNavigate} mobile />
           </div>
         </header>
 
-        <main className="print-main mx-auto w-full max-w-[1160px] px-4 py-8 sm:px-7 sm:py-10 lg:px-10 lg:py-12">
+        <main className="print-main mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 sm:py-7 lg:px-8 lg:py-8">
           {children}
         </main>
       </div>

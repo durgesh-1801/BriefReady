@@ -14,7 +14,7 @@ interface TabsProps<T extends string> {
 
 export function Tabs<T extends string>({ label, items, value, onChange, className = '' }: TabsProps<T>) {
   return (
-    <div role="tablist" aria-label={label} className={`flex items-center gap-1 border-b border-line ${className}`}>
+    <div role="tablist" aria-label={label} className={`flex items-center gap-4 border-b border-[#222225] ${className}`}>
       {items.map((item) => (
         <button
           key={item.id}
@@ -26,10 +26,10 @@ export function Tabs<T extends string>({ label, items, value, onChange, classNam
           tabIndex={value === item.id ? 0 : -1}
           disabled={item.disabled}
           onClick={() => onChange(item.id)}
-          className={`-mb-px min-h-10 border-b-2 px-3 text-sm font-medium transition-colors ${
+          className={`-mb-px min-h-9 border-b-2 px-1 text-[13px] font-medium transition-[border-color,opacity] duration-150 ${
             value === item.id
-              ? 'border-navy text-ink'
-              : 'border-transparent text-ink-muted hover:text-ink'
+              ? 'border-[#ECECEF] text-[#ECECEF]'
+              : 'border-transparent text-[#8A8A91] hover:text-[#ECECEF]'
           } disabled:cursor-not-allowed disabled:opacity-50`}
         >
           {item.label}
