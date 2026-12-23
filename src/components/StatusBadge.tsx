@@ -6,10 +6,16 @@ const STATUS_LABEL: Record<Classification, string> = {
   missing: 'Missing',
 }
 
-const STATUS_CLASSES: Record<Classification, string> = {
-  confirmed: 'border-confirmed/20 bg-confirmed-wash text-confirmed',
-  unclear: 'border-unclear/20 bg-unclear-wash text-unclear',
-  missing: 'border-missing/20 bg-missing-wash text-missing',
+const STATUS_DOT: Record<Classification, string> = {
+  confirmed: 'bg-[#4E8A6E]',
+  unclear: 'bg-[#D49A4A]',
+  missing: 'bg-[#C26458]',
+}
+
+const STATUS_TEXT: Record<Classification, string> = {
+  confirmed: 'text-[#4E8A6E]',
+  unclear: 'text-[#D49A4A]',
+  missing: 'text-[#C26458]',
 }
 
 interface StatusBadgeProps {
@@ -18,8 +24,9 @@ interface StatusBadgeProps {
 
 export function StatusBadge({ status }: StatusBadgeProps) {
   return (
-    <span className={`inline-flex min-h-6 items-center rounded-full border px-2.5 text-xs font-medium ${STATUS_CLASSES[status]}`}>
-      {STATUS_LABEL[status]}
+    <span className="inline-flex min-h-6 items-center gap-1.5 rounded-[4px] border border-[#222225] bg-[#141417] px-2 text-[11px] font-medium">
+      <span aria-hidden="true" className={`size-1.5 rounded-full ${STATUS_DOT[status]}`} />
+      <span className={STATUS_TEXT[status]}>{STATUS_LABEL[status]}</span>
     </span>
   )
 }

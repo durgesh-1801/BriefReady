@@ -1,8 +1,7 @@
+import { useState } from 'react'
 import type { AnalysisResult, Classification, EvidencedRequirement, Evidence, Requirement } from '../engine/types.ts'
 import { validateEvidence } from '../engine/evidenceValidator.ts'
 import { PlaceholderPanel } from '../components/PlaceholderPanel.tsx'
-import { SectionHeader } from '../components/SectionHeader.tsx'
-import { StatusBadge } from '../components/StatusBadge.tsx'
 import { Button } from '../components/Button.tsx'
 import { buildSourceTextParts, evidenceAnchorId } from '../utils/sourceHighlights.ts'
 
@@ -10,6 +9,8 @@ interface AnalysisReviewPageProps {
   result: AnalysisResult | null
   onNavigateToBrief?: () => void
 }
+
+type ReviewFilter = 'all' | Classification
 
 const REQUIREMENT_GROUPS: readonly {
   status: Classification
@@ -37,57 +38,156 @@ const REQUIREMENT_GROUPS: readonly {
   },
 ]
 
-function RequirementCard({ requirement, originalRequest }: { requirement: Requirement; originalRequest: string }) {
-  return (
-    <details className="group border-b border-line last:border-b-0">
-      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-3 marker:content-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy">
-        <span className="min-w-0 text-sm font-medium leading-6 text-ink">{requirement.description}</span>
-        <span className="flex shrink-0 items-center gap-3">
-          <StatusBadge status={requirement.classification} />
-          <span aria-hidden="true" className="text-xs text-ink-muted transition-transform group-open:rotate-180">⌄</span>
-        </span>
-      </summary>
-      <div className="space-y-4 pb-5 pl-0 pr-1 sm:pl-4">
-        <p className="text-sm leading-6 text-ink-soft">{requirement.reason}</p>
-        {requirement.classification === 'missing' ? (
-          <p className="border-l-2 border-missing/40 pl-3 text-sm leading-6 text-ink-muted">
-            This decision was not mentioned in the original request. No source quote is available.
-          </p>
-        ) : (
-          <EvidenceList requirement={requirement} originalRequest={originalRequest} />
-        )}
-      </div>
-    </details>
-  )
+const STATUS_DOT: Record<Classification, string> = {
+  confirmed: 'bg-[#4E8A6E]',
+  unclear: 'bg-[#D49A4A]',
+  missing: 'bg-[#C26458]',
 }
 
-function EvidenceList({ requirement, originalRequest }: { requirement: EvidencedRequirement; originalRequest: string }) {
+function evidenceKey(evidence: Evidence): string {
+  return `${evidence.start}:${evidence.end}:${evidence.sourceReference}`
+}
+
+function computeLineNumber(text: string, offset: number): number {
+  const safeOffset = Math.max(0, Math.min(offset, text.length))
+  let line = 1
+  for (let i = 0; i < safeOffset; i += 1) {
+    if (text[i] === '\n') line += 1
+  }
+  return line
+}
+
+function formatLineNumber(line: number): string {
+  return String(line).padStart(2, '0')
+}
+
+interface IndexedEvidence {
+  tagsByKey: Map<string, string>
+  statusByAnchorId: Map<string, Classification>
+}
+
+function buildEvidenceIndex(result: AnalysisResult): IndexedEvidence {
+  const tagsByKey = new Map<string, string>()
+  const statusByAnchorId = new Map<string, Classification>()
+  let counter = 1
+
+  const register = (evidence: Evidence, status: Classification) => {
+    const key = evidenceKey(evidence)
+    if (!tagsByKey.has(key)) {
+      tagsByKey.set(key, `E${counter}`)
+      counter += 1
+    }
+    statusByAnchorId.set(evidenceAnchorId(evidence), status)
+  }
+
+  for (const req of result.confirmedRequirements) {
+    for (const ev of req.evidence) register(ev, 'confirmed')
+  }
+  for (const req of result.unclearRequirements) {
+    for (const ev of req.evidence) register(ev, 'unclear')
+  }
+  for (const conflict of result.contradictions) {
+    register(conflict.first.evidence, 'unclear')
+    register(conflict.second.evidence, 'unclear')
+  }
+
+  return { tagsByKey, statusByAnchorId }
+}
+
+interface LineSegment {
+  text: string
+  highlighted: boolean
+  evidenceIds: string[]
+  endTags: string[]
+  status: Classification
+}
+
+function splitPartsIntoLines(
+  parts: ReturnType<typeof buildSourceTextParts>,
+  sourceEvidence: readonly Evidence[],
+  index: IndexedEvidence,
+): LineSegment[][] {
+  const anchorToTag = new Map<string, string>()
+  for (const ev of sourceEvidence) {
+    const tag = index.tagsByKey.get(evidenceKey(ev))
+    if (tag) anchorToTag.set(evidenceAnchorId(ev), tag)
+  }
+
+  const lines: LineSegment[][] = [[]]
+  for (const part of parts) {
+    const status: Classification = part.evidenceIds.some((id) => index.statusByAnchorId.get(id) === 'unclear')
+      ? 'unclear'
+      : 'confirmed'
+    const endTags = part.highlighted
+      ? Array.from(new Set(part.evidenceIds.map((id) => anchorToTag.get(id)).filter((t): t is string => Boolean(t))))
+      : []
+
+    const chunks = part.text.split('\n')
+    for (let i = 0; i < chunks.length; i += 1) {
+      const chunk = chunks[i] ?? ''
+      if (i > 0) lines.push([])
+      if (chunk.length > 0 || !part.highlighted) {
+        lines[lines.length - 1]!.push({
+          text: chunk,
+          highlighted: part.highlighted,
+          evidenceIds: i === 0 ? part.evidenceIds : [],
+          endTags: i === chunks.length - 1 ? endTags : [],
+          status,
+        })
+      }
+    }
+  }
+  return lines
+}
+
+function EvidenceList({
+  requirement,
+  originalRequest,
+  tagsByKey,
+}: {
+  requirement: EvidencedRequirement
+  originalRequest: string
+  tagsByKey: Map<string, string>
+}) {
   return (
     <ul className="space-y-3">
       {requirement.evidence.map((evidence) => {
         const validation = validateEvidence(evidence, originalRequest)
         const statusText = validation.valid ? 'Exact quote validated' : 'Evidence validation failed'
+        const tag = tagsByKey.get(evidenceKey(evidence))
         return (
-          <li key={`${evidence.start}-${evidence.end}-${evidence.sourceReference}`} className="space-y-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
-              <span className={validation.valid ? 'font-medium text-confirmed' : 'font-medium text-missing'}>{statusText}</span>
+          <li key={`${evidence.start}-${evidence.end}-${evidence.sourceReference}`} className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#8A8A91]">
+              {tag && (
+                <span className="rounded-[4px] border border-[#222225] bg-[#0E0E10] px-1.5 py-0.5 font-mono text-[10px] text-[#8A8A91]">
+                  [{tag}]
+                </span>
+              )}
+              <span className={validation.valid ? 'font-medium text-[#4E8A6E]' : 'font-medium text-[#C26458]'}>
+                {statusText}
+              </span>
               {validation.valid && (
-                <a className="font-medium text-navy underline decoration-line-strong underline-offset-2 hover:text-navy-strong" href={`#${evidenceAnchorId(evidence)}`}>
+                <a
+                  className="font-medium text-[#ECECEF] underline decoration-[#323236] underline-offset-2 hover:decoration-[#ECECEF]"
+                  href={`#${evidenceAnchorId(evidence)}`}
+                >
                   Inspect in original request
                 </a>
               )}
             </div>
             {!validation.valid && (
-              <ul className="list-disc pl-5 text-xs leading-5 text-missing">
+              <ul className="list-disc pl-5 text-[11px] leading-5 text-[#C26458]">
                 {validation.issues.map((issue) => <li key={issue.code}>{issue.message}</li>)}
               </ul>
             )}
             {validation.valid ? (
-              <blockquote className="border-l-2 border-navy/30 bg-canvas px-3 py-2 text-sm leading-6 text-ink-soft">
+              <blockquote className="border-l-2 border-[#323236] bg-[#0E0E10] px-3 py-2 text-[13px] leading-6 text-[#B4B4BC]">
                 <span className="whitespace-pre-wrap">{evidence.quote}</span>
               </blockquote>
             ) : (
-              <p className="text-xs text-ink-muted">Stored quote is hidden because it does not validate against the original request.</p>
+              <p className="text-[12px] text-[#8A8A91]">
+                Stored quote is hidden because it does not validate against the original request.
+              </p>
             )}
           </li>
         )
@@ -96,35 +196,99 @@ function EvidenceList({ requirement, originalRequest }: { requirement: Evidenced
   )
 }
 
-function RequirementSection({
+function RequirementRow({
+  requirement,
+  originalRequest,
+  tagsByKey,
+}: {
+  requirement: Requirement
+  originalRequest: string
+  tagsByKey: Map<string, string>
+}) {
+  const firstEvidence = requirement.classification === 'missing' ? undefined : requirement.evidence[0]
+  const firstValidation = firstEvidence ? validateEvidence(firstEvidence, originalRequest) : null
+  const firstTag = firstEvidence ? tagsByKey.get(evidenceKey(firstEvidence)) : undefined
+  const lineRef = firstEvidence ? formatLineNumber(computeLineNumber(originalRequest, firstEvidence.start)) : null
+
+  return (
+    <details className="group border-b border-[#222225] last:border-b-0">
+      <summary className="flex min-h-14 cursor-pointer list-none items-start justify-between gap-3 px-4 py-3.5 transition-[background-color] duration-150 hover:bg-[#18181B] marker:content-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#ECECEF]">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span aria-hidden="true" className={`mt-2 size-1.5 shrink-0 rounded-full ${STATUS_DOT[requirement.classification]}`} />
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium leading-5 text-[#ECECEF]">{requirement.description}</p>
+            {requirement.classification === 'missing' ? (
+              <p className="mt-1 text-[12px] text-[#8A8A91]">Not mentioned in original request</p>
+            ) : firstValidation?.valid && firstEvidence ? (
+              <p className="mt-1 truncate text-[12px] text-[#8A8A91]">
+                &ldquo;{firstEvidence.quote}&rdquo;
+                {lineRef && <span className="ml-1.5 font-mono text-[11px] text-[#8A8A91]/80">— Line {lineRef}</span>}
+              </p>
+            ) : (
+              <p className="mt-1 text-[12px] text-[#C26458]">Evidence validation failed</p>
+            )}
+          </div>
+        </div>
+        <span className="flex shrink-0 items-center gap-2 pt-0.5">
+          {firstTag && (
+            <span className="rounded-[4px] border border-[#222225] bg-[#0E0E10] px-1.5 py-0.5 font-mono text-[10px] text-[#8A8A91]">
+              {firstTag}
+            </span>
+          )}
+          <span aria-hidden="true" className="font-mono text-[11px] text-[#8A8A91] transition-transform duration-150 group-open:rotate-180">
+            ⌄
+          </span>
+        </span>
+      </summary>
+      <div className="space-y-3 border-t border-[#222225]/60 bg-[#0E0E10]/40 px-4 py-3.5 pl-8">
+        <p className="text-[13px] leading-6 text-[#B4B4BC]">{requirement.reason}</p>
+        {requirement.classification === 'missing' ? (
+          <p className="border-l-2 border-[#C26458] pl-3 text-[12px] leading-5 text-[#8A8A91]">
+            This decision was not mentioned in the original request. No source quote is available.
+          </p>
+        ) : (
+          <EvidenceList requirement={requirement} originalRequest={originalRequest} tagsByKey={tagsByKey} />
+        )}
+      </div>
+    </details>
+  )
+}
+
+function RequirementGroup({
   status,
   label,
-  description,
   requirements,
   originalRequest,
+  tagsByKey,
 }: {
   status: Classification
   label: string
-  description: string
   requirements: readonly Requirement[]
   originalRequest: string
+  tagsByKey: Map<string, string>
 }) {
   const sectionId = `${status}-requirements`
   return (
-    <section id={sectionId} className="scroll-mt-6 rounded-md border border-line bg-paper p-4 sm:p-6" aria-labelledby={`${sectionId}-heading`}>
-      <header className="mb-2 flex flex-col gap-2 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 id={`${sectionId}-heading`} className="text-base font-semibold tracking-[-0.02em] text-ink">{label}</h2>
-          <p className="mt-1 text-sm leading-5 text-ink-muted">{description}</p>
-        </div>
-        <span className="self-start rounded-md border border-line px-2.5 py-1 text-xs font-medium tabular-nums text-ink-soft">{requirements.length}</span>
+    <section id={sectionId} className="scroll-mt-6 border-b border-[#222225] last:border-b-0" aria-labelledby={`${sectionId}-heading`}>
+      <header className="flex items-center justify-between gap-3 border-b border-[#222225] bg-[#111113]/60 px-4 py-2.5">
+        <h3 id={`${sectionId}-heading`} className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">
+          {label}
+        </h3>
+        <span className="rounded-[4px] border border-[#222225] bg-[#0E0E10] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[#ECECEF]">
+          {requirements.length}
+        </span>
       </header>
       {requirements.length === 0 ? (
-        <p className="py-4 text-sm text-ink-muted">No {label.toLocaleLowerCase('en-US')} were identified.</p>
+        <p className="px-4 py-4 text-[13px] text-[#8A8A91]">No {label.toLocaleLowerCase('en-US')} were identified.</p>
       ) : (
         <div>
           {requirements.map((requirement) => (
-            <RequirementCard key={requirement.id} requirement={requirement} originalRequest={originalRequest} />
+            <RequirementRow
+              key={requirement.id}
+              requirement={requirement}
+              originalRequest={originalRequest}
+              tagsByKey={tagsByKey}
+            />
           ))}
         </div>
       )}
@@ -133,68 +297,115 @@ function RequirementSection({
   )
 }
 
-function SourceRequest({ result }: { result: AnalysisResult }) {
+function SourceRequestPane({ result, index }: { result: AnalysisResult; index: IndexedEvidence }) {
   const sourceEvidence: Evidence[] = [
     ...result.confirmedRequirements.flatMap((requirement) => requirement.evidence),
     ...result.unclearRequirements.flatMap((requirement) => requirement.evidence),
     ...result.contradictions.flatMap((conflict) => [conflict.first.evidence, conflict.second.evidence]),
   ]
   const parts = buildSourceTextParts(result.originalRequest, sourceEvidence)
+  const lines = splitPartsIntoLines(parts, sourceEvidence, index)
 
   return (
-    <section id="original-request" className="scroll-mt-6 rounded-md border border-line bg-paper p-4 sm:p-6" aria-labelledby="source-request-heading">
-      <div className="border-b border-line pb-4">
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-muted">Original source</p>
-        <h2 id="source-request-heading" className="mt-2 text-base font-semibold tracking-[-0.02em] text-ink">Client request</h2>
-        <p className="mt-1 text-sm text-ink-muted">Highlighted spans match validated evidence offsets in the source text.</p>
+    <section id="original-request" className="flex min-w-0 flex-col scroll-mt-6" aria-labelledby="source-request-heading">
+      <div className="flex items-center justify-between gap-3 border-b border-[#222225] px-5 py-3.5">
+        <div>
+          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">
+            Source request
+          </p>
+          <h2 id="source-request-heading" className="mt-1 text-[13px] font-medium text-[#ECECEF]">
+            Client message
+          </h2>
+        </div>
+        <span className="font-mono text-[11px] text-[#8A8A91]">
+          {lines.length} lines · {result.projectType.replaceAll('-', ' ')}
+        </span>
       </div>
-      <blockquote className="mt-4 overflow-x-auto whitespace-pre-wrap break-words text-sm leading-7 text-ink-soft">
-        {parts.length === 0 ? result.originalRequest : parts.map((part, index) => {
-          if (!part.highlighted) return <span key={`source-${index}`}>{part.text}</span>
-          return (
-            <span key={`source-${index}`}>
-              {part.evidenceIds.map((id) => <span key={id} id={id} className="scroll-mt-4" aria-hidden="true" />)}
-              <mark className="rounded-sm bg-unclear-wash px-0.5 text-ink ring-1 ring-unclear/20">{part.text}</mark>
+
+      <div className="overflow-x-auto px-5 py-4 font-mono text-[13px] leading-7 text-[#B4B4BC]">
+        {lines.map((segments, lineIndex) => (
+          <div key={`line-${lineIndex}`} className="flex items-baseline">
+            <span aria-hidden="true" className="w-8 shrink-0 select-none pr-3 text-right text-[11px] text-[#8A8A91]/50">
+              {formatLineNumber(lineIndex + 1)}
             </span>
-          )
-        })}
-      </blockquote>
+            <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+              {segments.length === 0 ? '\u200B' : segments.map((seg, segIndex) => {
+                if (!seg.highlighted) {
+                  return <span key={`seg-${lineIndex}-${segIndex}`}>{seg.text}</span>
+                }
+                const underlineClass = seg.status === 'unclear' ? 'border-[#D49A4A]' : 'border-[#4E8A6E]'
+                return (
+                  <span key={`seg-${lineIndex}-${segIndex}`}>
+                    {seg.evidenceIds.map((id) => <span key={id} id={id} className="scroll-mt-4" aria-hidden="true" />)}
+                    <mark className={`border-b-2 bg-transparent pb-0.5 text-[#ECECEF] ${underlineClass}`}>{seg.text}</mark>
+                    {seg.endTags.map((tag) => (
+                      <span
+                        key={`${tag}-${segIndex}`}
+                        className="ml-1 inline-block rounded-[4px] border border-[#323236] bg-[#0E0E10] px-1 py-0 text-[10px] leading-4 text-[#8A8A91]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </span>
+                )
+              })}
+            </span>
+          </div>
+        ))}
+      </div>
     </section>
   )
 }
 
-function ContradictionsSection({ result }: { result: AnalysisResult }) {
+function ContradictionsSection({ result, tagsByKey }: { result: AnalysisResult; tagsByKey: Map<string, string> }) {
   return (
-    <section id="potential-contradictions" className="scroll-mt-6 rounded-md border border-line bg-paper p-4 sm:p-6" aria-labelledby="contradictions-heading">
-      <header className="mb-2 flex flex-col gap-2 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 id="contradictions-heading" className="text-base font-semibold tracking-[-0.02em] text-ink">Potential contradictions</h2>
-          <p className="mt-1 text-sm leading-5 text-ink-muted">Conflicting statements stay visible for human review.</p>
-        </div>
-        <span className="self-start rounded-md border border-line px-2.5 py-1 text-xs font-medium tabular-nums text-ink-soft">{result.contradictions.length}</span>
+    <section id="potential-contradictions" className="scroll-mt-6 border-t border-[#222225]" aria-labelledby="contradictions-heading">
+      <header className="flex items-center justify-between gap-3 border-b border-[#222225] bg-[#111113]/60 px-4 py-2.5">
+        <h3 id="contradictions-heading" className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">
+          Potential contradictions
+        </h3>
+        <span className="rounded-[4px] border border-[#222225] bg-[#0E0E10] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[#ECECEF]">
+          {result.contradictions.length}
+        </span>
       </header>
       {result.contradictions.length === 0 ? (
-        <p className="py-4 text-sm text-ink-muted">No potential contradictions were identified.</p>
+        <p className="px-4 py-4 text-[13px] text-[#8A8A91]">No potential contradictions were identified.</p>
       ) : (
-        <div className="divide-y divide-line">
+        <div className="divide-y divide-[#222225]">
           {result.contradictions.map((conflict) => (
-            <article key={conflict.id} className="space-y-4 py-4 first:pt-3 last:pb-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-medium capitalize text-ink">{conflict.category.replaceAll('-', ' ')}</span>
-                <span className="rounded-full border border-unclear/20 bg-unclear-wash px-2.5 py-1 text-xs font-medium text-unclear">Human review required</span>
+            <article key={conflict.id} className="space-y-3 px-4 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13px] font-medium capitalize text-[#ECECEF]">
+                  {conflict.category.replaceAll('-', ' ')}
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#222225] bg-[#0E0E10] px-2 py-0.5 text-[11px] font-medium text-[#D49A4A]">
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-[#D49A4A]" />
+                  Human review required
+                </span>
               </div>
               <div className="grid gap-3 md:grid-cols-2">
-                {[conflict.first, conflict.second].map((statement, index) => (
-                  <div key={`${conflict.id}-${index}`} className="min-w-0 border-l-2 border-unclear/40 bg-canvas px-3 py-2">
-                    <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Statement {index + 1}</p>
-                    <blockquote className="whitespace-pre-wrap break-words text-sm leading-6 text-ink-soft">{statement.statement}</blockquote>
-                    <a className="mt-2 inline-block text-xs font-medium text-navy underline decoration-line-strong underline-offset-2 hover:text-navy-strong" href={`#${evidenceAnchorId(statement.evidence)}`}>
-                      Inspect source span
-                    </a>
-                  </div>
-                ))}
+                {[conflict.first, conflict.second].map((statement, idx) => {
+                  const tag = tagsByKey.get(evidenceKey(statement.evidence))
+                  return (
+                    <div key={`${conflict.id}-${idx}`} className="min-w-0 border-l-2 border-[#D49A4A] bg-[#0E0E10] px-3 py-2">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <p className="font-mono text-[10px] uppercase tracking-wide text-[#8A8A91]">Statement {idx + 1}</p>
+                        {tag && <span className="font-mono text-[10px] text-[#8A8A91]">[{tag}]</span>}
+                      </div>
+                      <blockquote className="whitespace-pre-wrap break-words text-[12px] leading-5 text-[#B4B4BC]">
+                        {statement.statement}
+                      </blockquote>
+                      <a
+                        className="mt-1.5 inline-block text-[11px] font-medium text-[#ECECEF] underline decoration-[#323236] underline-offset-2"
+                        href={`#${evidenceAnchorId(statement.evidence)}`}
+                      >
+                        Inspect source span
+                      </a>
+                    </div>
+                  )
+                })}
               </div>
-              <p className="text-sm leading-6 text-ink-soft">{conflict.explanation}</p>
+              <p className="text-[12px] leading-5 text-[#8A8A91]">{conflict.explanation}</p>
             </article>
           ))}
         </div>
@@ -204,85 +415,119 @@ function ContradictionsSection({ result }: { result: AnalysisResult }) {
 }
 
 export function AnalysisReviewPage({ result, onNavigateToBrief }: AnalysisReviewPageProps) {
-  return (
-    <div className="space-y-8">
-      <SectionHeader
-        eyebrow="Evidence review"
-        title="Analysis review"
-        description="Review confirmed facts, unclear wording, missing decisions, and the evidence behind each finding."
-        action={result && onNavigateToBrief ? (
-          <Button type="button" variant="secondary" onClick={onNavigateToBrief}>Open generated brief</Button>
-        ) : undefined}
-      />
+  const [filter, setFilter] = useState<ReviewFilter>('all')
 
-      {!result ? (
+  if (!result) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[#ECECEF]">Analysis review</h1>
+          <p className="mt-1 text-[13px] leading-5 text-[#8A8A91]">
+            Review confirmed facts, unclear wording, missing decisions, and the evidence behind each finding.
+          </p>
+        </div>
         <PlaceholderPanel
           label="Review workspace"
           heading="No analysis to review yet"
           description="Run an analysis from the New Analysis page to see source-linked requirements and unresolved decisions here."
         />
-      ) : (
-        <div className="space-y-6">
-          <section className="rounded-md border border-line bg-paper p-4 sm:p-6" aria-labelledby="analysis-summary-heading">
-            <div className="flex flex-col gap-2 border-b border-line pb-4 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-muted">Analysis summary</p>
-                <h2 id="analysis-summary-heading" className="mt-2 text-lg font-semibold tracking-[-0.02em] text-ink">Request reviewed</h2>
-              </div>
-              <p className="text-sm capitalize text-ink-soft">{result.projectType.replaceAll('-', ' ')}</p>
-            </div>
-            <dl className="divide-y divide-line">
-              {REQUIREMENT_GROUPS.map(({ status, label, requirements }) => (
-                <div key={status} className="flex items-center justify-between gap-4 py-3 first:pt-4 last:pb-3">
-                  <dt className="text-sm text-ink-soft">{label}</dt>
-                  <dd className="flex items-center gap-3">
-                    <span className="text-sm font-semibold tabular-nums text-ink">{requirements(result).length}</span>
-                    <StatusBadge status={status} />
-                  </dd>
-                </div>
-              ))}
-              <div className="flex items-center justify-between gap-4 py-3">
-                <dt className="text-sm text-ink-soft">Potential contradictions</dt>
-                <dd className="text-sm font-semibold tabular-nums text-ink">{result.contradictions.length}</dd>
-              </div>
-            </dl>
-            <div className="mt-2 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <p className="text-sm text-ink-soft">
-                  Readiness: <strong className="font-semibold tabular-nums text-ink">{result.readiness.percentage}%</strong>
-                  <span className="ml-1 text-xs text-ink-muted">({result.readiness.addressedDecisions} of {result.readiness.applicableDecisions} applicable decisions addressed clearly)</span>
-                </p>
-                <p className="mt-1 max-w-xl text-xs leading-5 text-ink-muted">Readiness indicates how many applicable decisions are clearly addressed. It is not project approval or a guarantee that delivery is ready to begin.</p>
-              </div>
-              <nav aria-label="Review sections" className="flex flex-wrap gap-2 text-xs">
-                {[
-                  ['confirmed-requirements', 'Confirmed'],
-                  ['unclear-requirements', 'Unclear'],
-                  ['missing-requirements', 'Missing'],
-                  ['potential-contradictions', 'Conflicts'],
-                  ['original-request', 'Source'],
-                ].map(([id, label]) => (
-                  <a key={id} href={`#${id}`} className="rounded-md border border-line px-2.5 py-1.5 font-medium text-ink-soft hover:border-line-strong hover:bg-canvas hover:text-ink">{label}</a>
-                ))}
-              </nav>
-            </div>
-          </section>
+      </div>
+    )
+  }
 
-          {REQUIREMENT_GROUPS.map(({ status, label, description, requirements }) => (
-            <RequirementSection
-              key={status}
-              status={status}
-              label={label}
-              description={description}
-              requirements={requirements(result)}
-              originalRequest={result.originalRequest}
-            />
-          ))}
+  const evidenceIndex = buildEvidenceIndex(result)
+  const totalFindings =
+    result.confirmedRequirements.length + result.unclearRequirements.length + result.missingDecisions.length
 
-          <ContradictionsSection result={result} />
-          <SourceRequest result={result} />
+  const visibleGroups = filter === 'all'
+    ? REQUIREMENT_GROUPS
+    : REQUIREMENT_GROUPS.filter((group) => group.status === filter)
+
+  const filterTabs: readonly { id: ReviewFilter; label: string; count: number }[] = [
+    { id: 'all', label: 'All', count: totalFindings },
+    { id: 'confirmed', label: 'Confirmed', count: result.confirmedRequirements.length },
+    { id: 'unclear', label: 'Unclear', count: result.unclearRequirements.length },
+    { id: 'missing', label: 'Missing', count: result.missingDecisions.length },
+  ]
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-4 border-b border-[#222225] pb-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[#ECECEF]">Analysis review</h1>
+            <span className="rounded-[4px] border border-[#222225] bg-[#141417] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[#8A8A91]">
+              {totalFindings} findings identified
+            </span>
+          </div>
+          <p className="mt-1.5 text-[13px] text-[#B4B4BC]">
+            Readiness: <strong className="font-mono font-semibold tabular-nums text-[#ECECEF]">{result.readiness.percentage}%</strong>
+            <span className="ml-1.5 text-[12px] text-[#8A8A91]">
+              ({result.readiness.addressedDecisions} of {result.readiness.applicableDecisions} applicable decisions addressed clearly)
+            </span>
+          </p>
+          <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#8A8A91]">
+            Readiness indicates how many applicable decisions are clearly addressed. It is not project approval or a guarantee that delivery is ready to begin.
+          </p>
         </div>
-      )}
+
+        {onNavigateToBrief && (
+          <Button type="button" variant="secondary" onClick={onNavigateToBrief} className="shrink-0 self-start sm:self-auto">
+            Open generated brief
+          </Button>
+        )}
+      </div>
+
+      <div className="overflow-hidden rounded-[6px] border border-[#222225] bg-[#141417] lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:divide-x lg:divide-[#222225]">
+        <SourceRequestPane result={result} index={evidenceIndex} />
+
+        <div className="flex min-w-0 flex-col border-t border-[#222225] lg:border-t-0">
+          <div className="border-b border-[#222225] px-4 pt-3.5">
+            <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">
+              Findings
+            </p>
+            <div role="tablist" aria-label="Filter findings" className="mt-2.5 flex items-center gap-5 overflow-x-auto">
+              {filterTabs.map((tab) => {
+                const active = filter === tab.id
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setFilter(tab.id)}
+                    className={`-mb-px flex min-h-9 shrink-0 items-center gap-1.5 border-b-2 text-[13px] font-medium transition-[border-color,opacity] duration-150 ${
+                      active
+                        ? 'border-[#ECECEF] text-[#ECECEF]'
+                        : 'border-transparent text-[#8A8A91] hover:text-[#ECECEF]'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span className="font-mono text-[11px] tabular-nums text-[#8A8A91]">{tab.count}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="flex-1">
+            {visibleGroups.map(({ status, label, requirements }) => (
+              <RequirementGroup
+                key={status}
+                status={status}
+                label={label}
+                requirements={requirements(result)}
+                originalRequest={result.originalRequest}
+                tagsByKey={evidenceIndex.tagsByKey}
+              />
+            ))}
+
+            {filter === 'all' && (
+              <ContradictionsSection result={result} tagsByKey={evidenceIndex.tagsByKey} />
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

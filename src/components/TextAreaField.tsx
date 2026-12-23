@@ -10,12 +10,12 @@ export function TextAreaField({ id, label, hint, className = '', ...props }: Tex
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-4">
-        <label htmlFor={id} className="text-sm font-medium text-ink">{label}</label>
-        {hint && <span className="text-xs text-ink-muted">{hint}</span>}
+        <label htmlFor={id} className="text-[13px] font-medium text-[#ECECEF]">{label}</label>
+        {hint && <span className="font-mono text-[11px] text-[#8A8A91]">{hint}</span>}
       </div>
       <textarea
         id={id}
-        className={`block min-h-52 w-full resize-y rounded-md border border-line-strong bg-paper px-4 py-3 text-sm leading-6 text-ink placeholder:text-ink-muted transition-colors hover:border-ink-muted focus:border-navy focus:outline-none ${className}`}
+        className={`block min-h-56 w-full resize-y rounded-[6px] border border-[#222225] bg-[#0E0E10] px-4 py-3 font-mono text-[13px] leading-6 text-[#ECECEF] placeholder:text-[#8A8A91]/60 transition-[border-color] duration-150 hover:border-[#323236] focus:border-[#ECECEF] focus:outline-none ${className}`}
         {...props}
       />
     </div>
