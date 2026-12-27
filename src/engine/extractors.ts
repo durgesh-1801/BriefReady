@@ -1,5 +1,5 @@
 import { validateEvidence } from './evidenceValidator.ts'
-import { segmentRequest } from './segmenter.ts'
+import { segmentRequest, type RequestSegment } from './segmenter.ts'
 import type { Evidence } from './types.ts'
 
 export type ExtractionCategory =
@@ -30,7 +30,7 @@ const MATCH_RULES: readonly MatchRule[] = [
   },
   {
     category: 'feature',
-    pattern: /\b(?:contact forms?|registration forms?|user authentication|authentication|login(?:\/sign[- ]?up)?|search(?: functionality| bar)?|payment integrations?|payments?|notifications?|shopping carts?|file uploads?|booking systems?|analytics|filtering|filters?|maps?|live chat|subscriptions?|checkout|reviews?)\b/giu,
+    pattern: /\b(?:contact forms?|registration forms?|user authentication|authentication|login(?:\/sign[- ]?up)?|search(?: functionality| bar)?|payment integrations?|payments?|Razorpay|UPI|notifications?|shopping carts?|file uploads?|booking systems?|analytics|filtering|filters?|maps?|live chat|subscriptions?|checkout|reviews?)\b/giu,
   },
   {
     category: 'quantity',
@@ -38,11 +38,11 @@ const MATCH_RULES: readonly MatchRule[] = [
   },
   {
     category: 'timeline',
-    pattern: /\b(?:(?:due by|by|before|on)\s+)?(?:\d{4}-\d{2}-\d{2}|(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\s+\d{1,2}(?:,?\s+\d{4})?|\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)(?:\s+\d{4})?)|\b(?:no later than|due by|in|within|over|after|before|by|on)\s+(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:(?:business|working)\s+)?(?:days?|weeks?|months?|years?|hours?)|(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:(?:business|working)\s+)?(?:days?|weeks?|months?|years?|hours?)|\b(?:(?:due by|by|before|on)\s+)?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b|\bQ[1-4]\s+\d{4}\b/giu,
+    pattern: /\b(?:(?:due by|by|before|on)\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)(?:,?\s+\d{4})?)|\b(?:no later than|due by|in|within|over|after|before|by|on)\s+(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:(?:business|working)\s+)?(?:days?|weeks?|months?|years?|hours?)|(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:(?:business|working)\s+)?(?:days?|weeks?|months?|years?|hours?)|\b(?:(?:due by|by|before|on)\s+)?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b|\bQ[1-4]\s+\d{4}\b/giu,
   },
   {
     category: 'platform',
-    pattern: /\b(?:React Native|Next\.js|Tailwind CSS|Amazon Web Services|Google Cloud|TypeScript|JavaScript|WordPress|Webflow|Squarespace|PostgreSQL|MongoDB|Supabase|Firebase|Salesforce|HubSpot|Shopify|Kubernetes|Angular|Svelte|Docker|Python|Django|Windows|Android|macOS|Laravel|GitHub|GitLab|iOS|React|Vite|Tailwind|AWS|Azure|Stripe|Figma|Framer|MySQL|Vue)\b/gu,
+    pattern: /\b(?:React Native|Next\.js|Tailwind CSS|Amazon Web Services|Google Cloud|TypeScript|JavaScript|WordPress|Webflow|Squarespace|Cloudflare|PostgreSQL|MongoDB|Supabase|Firebase|Salesforce|HubSpot|Shopify|Kubernetes|Angular|Netlify|Svelte|Vercel|Docker|Python|Django|Windows|Android|macOS|Laravel|GitHub|GitLab|iOS|React|Vite|Tailwind|AWS|Azure|Stripe|Figma|Framer|MySQL|Vue)\b/gu,
   },
 ]
 
@@ -54,8 +54,11 @@ const NEGATED_CONTEXT = /(?:\bno\b|\bwithout\b|\bnever\b|\bnot\b|\bdo not\b|\bdo
  * each statement is a verbatim source span with offsets validated against the
  * original request before it is returned.
  */
-export function extractCandidates(originalRequest: string): ExtractionCandidate[] {
-  const segments = segmentRequest(originalRequest)
+export function extractCandidates(
+  originalRequest: string,
+  precomputedSegments?: readonly RequestSegment[],
+): ExtractionCandidate[] {
+  const segments = precomputedSegments ?? segmentRequest(originalRequest)
   const pending: Array<Omit<ExtractionCandidate, 'id'>> = []
 
   for (const segment of segments) {

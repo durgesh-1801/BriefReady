@@ -1,4 +1,11 @@
-import type { AnalysisResult } from '../engine/types.ts'
+import {
+  computeClarificationReadiness,
+  isValidClarificationTimestamp,
+  MAX_CLARIFICATION_ANSWER_LENGTH,
+  MAX_CLARIFICATION_AUTHOR_LENGTH,
+  normalizeClarifications,
+} from '../engine/analyzeRequest.ts'
+import type { AnalysisContext, AnalysisResult, Classification, ClientClarification } from '../engine/types.ts'
 import type { WorkspacePage } from '../components/AppShell.tsx'
 import {
   addUserBriefNote,
@@ -21,8 +28,9 @@ import {
   toggleChecklistItem,
   type DeliverablesChecklist,
 } from './deliverablesChecklist.ts'
-import type { Classification } from '../engine/types.ts'
 import type { QuestionPriority, GeneratedClientQuestion } from '../engine/questionGenerator.ts'
+import type { ProjectRecord } from './projectRecord.ts'
+import type { ProjectPatch } from './projectRepository.ts'
 import {
   addUserQuestion,
   changeWorkspaceQuestionPriority,
@@ -37,6 +45,9 @@ import {
 export interface WorkspaceState {
   page: WorkspacePage
   request: string
+  context: AnalysisContext
+  clarifications: ClientClarification[]
+  analysisStale: boolean
   result: AnalysisResult | null
   generatedBrief: GeneratedBriefDocument | null
   editableBrief: EditableBriefDocument | null
@@ -49,13 +60,17 @@ export interface WorkspaceState {
 
 export type WorkspaceAction =
   | { type: 'navigate'; page: WorkspacePage }
+  | { type: 'project-loaded'; record: ProjectRecord; page?: WorkspacePage }
   | { type: 'request-changed'; request: string }
+  | { type: 'context-changed'; context: AnalysisContext }
   | { type: 'sample-selected'; request: string }
   | { type: 'cleared' }
   | { type: 'analysis-started' }
   | { type: 'analysis-invalid'; message: string }
   | { type: 'analysis-failed'; message: string }
   | { type: 'analysis-succeeded'; result: AnalysisResult }
+  | { type: 'clarification-recorded'; clarification: ClientClarification }
+  | { type: 'clarification-removed'; questionId: string }
   | { type: 'brief-section-edited'; sectionId: string; changes: { heading?: string; content?: string } }
   | { type: 'brief-title-edited'; title: string }
   | { type: 'brief-note-added'; text: string }
@@ -77,6 +92,9 @@ export type WorkspaceAction =
 export const initialWorkspaceState: WorkspaceState = {
   page: 'new-analysis',
   request: '',
+  context: {},
+  clarifications: [],
+  analysisStale: false,
   result: null,
   generatedBrief: null,
   editableBrief: null,
@@ -87,16 +105,101 @@ export const initialWorkspaceState: WorkspaceState = {
   error: null,
 }
 
+export function contextsMatch(left: AnalysisContext, right: AnalysisContext): boolean {
+  return (
+    left.projectTypeOverride === right.projectTypeOverride &&
+    (left.domainProfile ?? 'general') === (right.domainProfile ?? 'general') &&
+    left.currencyHint === right.currencyHint
+  )
+}
+
+export function isAnalysisStale(
+  request: string,
+  context: AnalysisContext,
+  result: AnalysisResult | null,
+): boolean {
+  if (!result) return false
+  return request !== result.originalRequest || !contextsMatch(context, result.analysisContext)
+}
+
+function applyClarificationsToResult(
+  result: AnalysisResult,
+  rawClarifications: readonly ClientClarification[],
+): { result: AnalysisResult; clarifications: ClientClarification[] } {
+  const clarifications = normalizeClarifications(rawClarifications, result.questions)
+  return {
+    clarifications,
+    result: {
+      ...result,
+      clarifications,
+      clarificationReadiness: computeClarificationReadiness(result.checklistDecisions, clarifications),
+    },
+  }
+}
+
+export function stateToProjectPatch(state: WorkspaceState): ProjectPatch {
+  return {
+    draftRequest: state.request,
+    originalRequest: state.result?.originalRequest ?? '',
+    analysisContext: state.context,
+    analysisResult: state.result,
+    generatedBrief: state.generatedBrief,
+    editableBrief: state.editableBrief,
+    checklist: state.checklist,
+    questionWorkspace: state.questionWorkspace,
+    clarifications: state.clarifications,
+  }
+}
+
 export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction): WorkspaceState {
   switch (action.type) {
     case 'navigate':
       return { ...state, page: action.page }
+    case 'project-loaded': {
+      const { record } = action
+      const result = record.analysisResult
+      const generatedBrief = record.generatedBrief ?? (result ? createGeneratedBrief(result) : null)
+      const editableBrief = record.editableBrief ?? (generatedBrief ? createEditableBrief(generatedBrief) : null)
+      const checklist = record.checklist ?? (result ? createDeliverablesChecklist(result) : null)
+      const questionWorkspace = record.questionWorkspace ?? (result ? createQuestionWorkspace(result.questions) : null)
+      const request = record.draftRequest || record.originalRequest
+      return {
+        page: action.page ?? (result ? 'review' : 'new-analysis'),
+        request,
+        context: record.analysisContext,
+        clarifications: [...record.clarifications],
+        analysisStale: isAnalysisStale(request, record.analysisContext, result),
+        result,
+        generatedBrief,
+        editableBrief,
+        checklist,
+        generatedQuestions: result ? [...result.questions] : null,
+        questionWorkspace,
+        isAnalyzing: false,
+        error: null,
+      }
+    }
     case 'request-changed':
-      return { ...state, request: action.request, error: null }
+      return {
+        ...state,
+        request: action.request,
+        analysisStale: isAnalysisStale(action.request, state.context, state.result),
+        error: null,
+      }
+    case 'context-changed':
+      return {
+        ...state,
+        context: action.context,
+        analysisStale: isAnalysisStale(state.request, action.context, state.result),
+        error: null,
+      }
     case 'sample-selected':
       return {
         ...state,
         request: action.request,
+        context: {},
+        clarifications: [],
+        analysisStale: false,
         result: null,
         generatedBrief: null,
         editableBrief: null,
@@ -118,6 +221,19 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         ...state,
         page: 'review',
         request: action.result.originalRequest,
+        context: {
+          ...(action.result.analysisContext.projectTypeOverride
+            ? { projectTypeOverride: action.result.analysisContext.projectTypeOverride }
+            : {}),
+          ...(action.result.analysisContext.domainProfile
+            ? { domainProfile: action.result.analysisContext.domainProfile }
+            : {}),
+          ...(action.result.analysisContext.currencyHint
+            ? { currencyHint: action.result.analysisContext.currencyHint }
+            : {}),
+        },
+        clarifications: [...action.result.clarifications],
+        analysisStale: false,
         result: action.result,
         generatedBrief,
         editableBrief: createEditableBrief(generatedBrief),
@@ -127,6 +243,25 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         isAnalyzing: false,
         error: null,
       }
+    }
+    case 'clarification-recorded': {
+      // Never attach clarifications to a stale analysis result.
+      if (state.analysisStale) return state
+      const answer = action.clarification.answer.trim().slice(0, MAX_CLARIFICATION_ANSWER_LENGTH)
+      const questionId = action.clarification.questionId.trim()
+      if (!answer || !questionId || !isValidClarificationTimestamp(action.clarification.timestamp)) return state
+      const author = (action.clarification.author.trim() || 'Client').slice(0, MAX_CLARIFICATION_AUTHOR_LENGTH)
+      const filtered = state.clarifications.filter((item) => item.questionId !== questionId)
+      const nextList = [...filtered, { ...action.clarification, questionId, answer, author }]
+      if (!state.result) return { ...state, clarifications: nextList }
+      const updated = applyClarificationsToResult(state.result, nextList)
+      return { ...state, result: updated.result, clarifications: updated.clarifications }
+    }
+    case 'clarification-removed': {
+      const nextList = state.clarifications.filter((item) => item.questionId !== action.questionId)
+      if (!state.result) return { ...state, clarifications: nextList }
+      const updated = applyClarificationsToResult(state.result, nextList)
+      return { ...state, result: updated.result, clarifications: updated.clarifications }
     }
     case 'brief-section-edited':
       return state.editableBrief
@@ -188,10 +323,23 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
       return state.questionWorkspace
         ? { ...state, questionWorkspace: addUserQuestion(state.questionWorkspace, action.wording, action.priority) }
         : state
-    case 'user-question-removed':
-      return state.questionWorkspace
-        ? { ...state, questionWorkspace: removeUserQuestion(state.questionWorkspace, action.questionId) }
-        : state
+    case 'user-question-removed': {
+      if (!state.questionWorkspace) return state
+      const nextQuestionWorkspace = removeUserQuestion(state.questionWorkspace, action.questionId)
+      const removed = nextQuestionWorkspace.items.length !== state.questionWorkspace.items.length
+      if (!removed) return state
+      const nextClarifications = state.clarifications.filter((item) => item.questionId !== action.questionId)
+      if (!state.result) {
+        return { ...state, questionWorkspace: nextQuestionWorkspace, clarifications: nextClarifications }
+      }
+      const updated = applyClarificationsToResult(state.result, nextClarifications)
+      return {
+        ...state,
+        questionWorkspace: nextQuestionWorkspace,
+        result: updated.result,
+        clarifications: updated.clarifications,
+      }
+    }
     case 'question-wording-reset':
       return state.questionWorkspace
         ? { ...state, questionWorkspace: resetGeneratedQuestionWording(state.questionWorkspace, action.questionId) }

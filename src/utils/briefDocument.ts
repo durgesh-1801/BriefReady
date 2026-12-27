@@ -64,6 +64,7 @@ const SECTION_DEFINITIONS: readonly {
   { id: 'features', heading: 'Confirmed features', categories: ['feature'], status: 'confirmed' },
   { id: 'platforms-constraints', heading: 'Confirmed platforms and constraints', categories: ['platform'], status: 'confirmed' },
   { id: 'dates-timelines', heading: 'Confirmed dates and timelines', categories: ['timeline'], status: 'confirmed' },
+  { id: 'budget', heading: 'Confirmed budget', status: 'confirmed' },
   { id: 'responsibilities', heading: 'Confirmed responsibilities', categories: ['responsibility'], status: 'confirmed' },
   { id: 'open-decisions', heading: 'Open decisions', status: 'to-be-confirmed' },
   { id: 'clarification-notes', heading: 'Important clarification notes' },
@@ -78,8 +79,9 @@ export function createGeneratedBrief(result: AnalysisResult): GeneratedBriefDocu
     validateRequirementEvidence(requirement, result.originalRequest).valid,
   )
   for (const requirement of confirmedRequirements) {
-    const category = candidateCategory(requirement, result)
-    const section = sectionForCategory(category)
+    const section = requirement.id === 'decision-budget'
+      ? 'budget'
+      : sectionForCategory(candidateCategory(requirement, result))
     if (!section) continue
     entriesBySection.get(section)?.push({
       id: `confirmed-${requirement.id}`,

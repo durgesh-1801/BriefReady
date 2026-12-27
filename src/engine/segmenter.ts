@@ -33,6 +33,7 @@ const SINGLE_WORD_ABBREVIATIONS = new Set([
   'capt',
   'lt',
   'col',
+  'rs',
 ])
 
 /**

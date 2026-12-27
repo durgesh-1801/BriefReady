@@ -1,13 +1,17 @@
 import { useState } from 'react'
-import type { AnalysisResult, Classification, EvidencedRequirement, Evidence, Requirement } from '../engine/types.ts'
+import type { AnalysisResult, Classification, ClientClarification, EvidencedRequirement, Evidence, Requirement } from '../engine/types.ts'
 import { validateEvidence } from '../engine/evidenceValidator.ts'
 import { PlaceholderPanel } from '../components/PlaceholderPanel.tsx'
 import { Button } from '../components/Button.tsx'
+import { formatReadableTimestamp } from '../utils/formatTimestamp.ts'
 import { buildSourceTextParts, evidenceAnchorId } from '../utils/sourceHighlights.ts'
 
 interface AnalysisReviewPageProps {
   result: AnalysisResult | null
+  analysisStale?: boolean
+  clarifications?: readonly ClientClarification[]
   onNavigateToBrief?: () => void
+  onReanalyze?: () => void
 }
 
 type ReviewFilter = 'all' | Classification
@@ -461,7 +465,86 @@ function ContradictionsSection({ result, tagsByKey }: { result: AnalysisResult; 
   )
 }
 
-export function AnalysisReviewPage({ result, onNavigateToBrief }: AnalysisReviewPageProps) {
+function ImpliedDependenciesSection({ result }: { result: AnalysisResult }) {
+  if (result.impliedDependencies.length === 0) return null
+  return (
+    <section id="implied-dependencies" className="scroll-mt-6 border-t border-[#222225]" aria-labelledby="implied-dependencies-heading">
+      <header className="flex items-center justify-between gap-3 border-b border-[#222225] bg-[#111113]/60 px-4 py-2.5">
+        <h3 id="implied-dependencies-heading" className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">
+          Implied dependencies (review aid)
+        </h3>
+        <span className="rounded-[4px] border border-[#222225] bg-[#0E0E10] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[#ECECEF]">
+          {result.impliedDependencies.length}
+        </span>
+      </header>
+      <div className="divide-y divide-[#222225]">
+        {result.impliedDependencies.map((item) => (
+          <article key={item.id} className="space-y-1.5 px-4 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[13px] font-medium text-[#ECECEF]">{item.dependency}</p>
+              <span className="font-mono text-[10px] text-[#8A8A91]">Not stated in request</span>
+            </div>
+            <p className="text-[12px] leading-5 text-[#8A8A91]">{item.reason}</p>
+            <p className="text-[11px] text-[#8A8A91]">
+              Triggered by confirmed term{' '}
+              <a
+                className="font-medium text-[#ECECEF] underline decoration-[#323236] underline-offset-2"
+                href={`#${evidenceAnchorId(item.sourceEvidence)}`}
+              >
+                &ldquo;{item.triggerLabel}&rdquo;
+              </a>
+            </p>
+          </article>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function ClarificationsReviewSection({
+  result,
+  clarifications,
+}: {
+  result: AnalysisResult
+  clarifications: readonly ClientClarification[]
+}) {
+  if (clarifications.length === 0) return null
+  return (
+    <section id="clarification-answers" className="scroll-mt-6 border-t border-[#222225]" aria-labelledby="clarifications-heading">
+      <header className="flex items-center justify-between gap-3 border-b border-[#222225] bg-[#111113]/60 px-4 py-2.5">
+        <h3 id="clarifications-heading" className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">
+          Client clarifications (separate provenance)
+        </h3>
+        <span className="rounded-[4px] border border-[#222225] bg-[#0E0E10] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[#ECECEF]">
+          {clarifications.length}
+        </span>
+      </header>
+      <div className="divide-y divide-[#222225]">
+        {clarifications.map((entry) => {
+          const decisionLabel = result.checklistDecisions.find((d) => d.key === entry.relatedDecisionId)?.label
+          return (
+            <article key={`${entry.questionId}-${entry.timestamp}`} className="space-y-1.5 px-4 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8A8A91]">
+                <span className="font-mono">{entry.questionId}{decisionLabel ? ` · ${decisionLabel}` : ''}</span>
+                <span>Recorded by {entry.author} · {formatReadableTimestamp(entry.timestamp)}</span>
+              </div>
+              <p className="whitespace-pre-wrap break-words text-[13px] leading-6 text-[#ECECEF]">{entry.answer}</p>
+              <p className="text-[11px] text-[#8A8A91]">Clarification answer — not an exact quote from the original request.</p>
+            </article>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+export function AnalysisReviewPage({
+  result,
+  analysisStale = false,
+  clarifications,
+  onNavigateToBrief,
+  onReanalyze,
+}: AnalysisReviewPageProps) {
   const [filter, setFilter] = useState<ReviewFilter>('all')
 
   if (!result) {
@@ -483,6 +566,7 @@ export function AnalysisReviewPage({ result, onNavigateToBrief }: AnalysisReview
   }
 
   const evidenceIndex = buildEvidenceIndex(result)
+  const activeClarifications = clarifications ?? result.clarifications
   const totalFindings =
     result.confirmedRequirements.length + result.unclearRequirements.length + result.missingDecisions.length
 
@@ -499,23 +583,67 @@ export function AnalysisReviewPage({ result, onNavigateToBrief }: AnalysisReview
 
   return (
     <div className="space-y-5">
+      {analysisStale && (
+        <div
+          role="status"
+          className="flex flex-col gap-2 rounded-[6px] border border-[#D49A4A]/45 bg-[#141417] px-4 py-3 text-[12px] text-[#D49A4A] sm:flex-row sm:items-center sm:justify-between"
+        >
+          <span>This analysis is stale because the original request or context changed.</span>
+          {onReanalyze && (
+            <Button type="button" variant="secondary" className="shrink-0 self-start text-xs sm:self-auto" onClick={onReanalyze}>
+              Re-run analysis
+            </Button>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-col gap-4 border-b border-[#222225] pb-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[#ECECEF]">Analysis review</h1>
             <span className="rounded-[4px] border border-[#222225] bg-[#141417] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[#8A8A91]">
               {totalFindings} findings identified
             </span>
+            {result.detectedProjectType !== result.projectType && (
+              <span className="rounded-[4px] border border-[#323236] bg-[#141417] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[#ECECEF]">
+                Override (detected: {result.detectedProjectType.replaceAll('-', ' ')})
+              </span>
+            )}
+            {result.analysisContext.domainProfile && result.analysisContext.domainProfile !== 'general' && (
+              <span className="rounded-[4px] border border-[#222225] bg-[#141417] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[#B4B4BC]">
+                Domain: {result.analysisContext.domainProfile}
+              </span>
+            )}
+            {result.analysisContext.currencyHint && (
+              <span className="rounded-[4px] border border-[#222225] bg-[#141417] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[#B4B4BC]">
+                Currency hint: {result.analysisContext.currencyHint}
+              </span>
+            )}
           </div>
           <p className="mt-1.5 text-[13px] text-[#B4B4BC]">
-            Readiness: <strong className="font-mono font-semibold tabular-nums text-[#ECECEF]">{result.readiness.percentage}%</strong>
+            Initial request readiness: <strong className="font-mono font-semibold tabular-nums text-[#ECECEF]">{result.readiness.percentage}%</strong>
             <span className="ml-1.5 text-[12px] text-[#8A8A91]">
               ({result.readiness.addressedDecisions} of {result.readiness.applicableDecisions} applicable decisions addressed clearly)
             </span>
           </p>
+          {activeClarifications.length > 0 && (
+            <p className="mt-1 text-[13px] text-[#B4B4BC]">
+              After clarifications: <strong className="font-mono font-semibold tabular-nums text-[#4E8A6E]">{result.clarificationReadiness.percentage}%</strong>
+              <span className="ml-1.5 text-[12px] text-[#8A8A91]">
+                ({result.clarificationReadiness.addressedDecisions} of {result.clarificationReadiness.applicableDecisions} addressed or clarified — stored separately from original quotes)
+              </span>
+            </p>
+          )}
           <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#8A8A91]">
             Readiness indicates how many applicable decisions are clearly addressed. It is not project approval or a guarantee that delivery is ready to begin.
           </p>
+          {result.contextWarnings.length > 0 && (
+            <ul className="mt-2 space-y-1 text-[12px] text-[#D49A4A]">
+              {result.contextWarnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {onNavigateToBrief && (
@@ -570,7 +698,11 @@ export function AnalysisReviewPage({ result, onNavigateToBrief }: AnalysisReview
             ))}
 
             {filter === 'all' && (
-              <ContradictionsSection result={result} tagsByKey={evidenceIndex.tagsByKey} />
+              <>
+                <ContradictionsSection result={result} tagsByKey={evidenceIndex.tagsByKey} />
+                <ImpliedDependenciesSection result={result} />
+                <ClarificationsReviewSection result={result} clarifications={activeClarifications} />
+              </>
             )}
           </div>
         </div>

@@ -1,9 +1,49 @@
 /** A verbatim span from the original client request. End offsets are exclusive. */
+import type { BudgetExpression, SupportedCurrency } from './budget.ts'
 import type { ChecklistDecision, ProjectType } from './checklists.ts'
 import type { PotentialContradiction } from './contradictions.ts'
 import type { ExtractionCandidate } from './extractors.ts'
 import type { RequestSegment } from './segmenter.ts'
 import type { GeneratedClientQuestion } from './questionGenerator.ts'
+
+export type DomainProfile = 'general' | 'ecommerce' | 'saas' | 'portfolio' | 'event'
+
+/**
+ * Client clarification recorded after the original request.
+ * Stored with separate provenance and NEVER treated as a quote from originalRequest.
+ */
+export interface ClientClarification {
+  questionId: string
+  answer: string
+  author: string
+  timestamp: string
+  relatedDecisionId?: string
+}
+
+/** Optional context supplied alongside the immutable original request. */
+export interface AnalysisContext {
+  projectTypeOverride?: ProjectType
+  domainProfile?: DomainProfile
+  currencyHint?: SupportedCurrency
+  clarifications?: readonly ClientClarification[]
+}
+
+/** Review aid identifying downstream technical decisions implied by a confirmed item. */
+export interface ImpliedDependency {
+  id: string
+  triggerLabel: string
+  dependency: string
+  reason: string
+  sourceEvidence: Evidence
+  reviewAidOnly: true
+}
+
+export interface ClarificationReadinessInformation {
+  addressedDecisions: number
+  applicableDecisions: number
+  percentage: number
+  clarifiedDecisionKeys: string[]
+}
 
 export interface Evidence {
   quote: string
@@ -55,8 +95,11 @@ export interface ProjectBrief {
 export interface AnalysisResult {
   originalRequest: string
   projectType: ProjectType
+  detectedProjectType: ProjectType
+  analysisContext: AnalysisContext
   segments: RequestSegment[]
   candidates: ExtractionCandidate[]
+  budgetExpressions: BudgetExpression[]
   checklistDecisions: ChecklistDecision[]
   confirmedRequirements: EvidencedRequirement[]
   unclearRequirements: EvidencedRequirement[]
@@ -64,8 +107,12 @@ export interface AnalysisResult {
   /** All final requirements, grouped above and retained here for brief consumers. */
   requirements: Requirement[]
   contradictions: PotentialContradiction[]
+  impliedDependencies: ImpliedDependency[]
   questions: GeneratedClientQuestion[]
+  clarifications: ClientClarification[]
   readiness: ReadinessInformation
+  clarificationReadiness: ClarificationReadinessInformation
+  contextWarnings: string[]
   validationIssues: AnalysisValidationIssue[]
   brief: ProjectBrief
 }

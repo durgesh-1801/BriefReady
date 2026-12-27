@@ -1,11 +1,26 @@
 import type { ReactNode } from 'react'
+import type { AuthStatus } from '../hooks/useAuth.ts'
+import type { SaveStatus } from '../hooks/useProjectWorkspace.ts'
+import { formatReadableTimestamp } from '../utils/formatTimestamp.ts'
+import type { WorkspacePage } from '../utils/router.ts'
+import type { SupabaseEnvState } from '../utils/supabaseEnv.ts'
 
-export type WorkspacePage = 'new-analysis' | 'review' | 'brief'
+export type { WorkspacePage }
 
 interface AppShellProps {
-  activePage: WorkspacePage
+  activePage: WorkspacePage | null
+  activeSectionLabel?: string
+  activeProjectName?: string | null
   hasResult?: boolean
+  saveStatus?: SaveStatus
+  supabaseEnvState?: SupabaseEnvState
+  authStatus?: AuthStatus
+  userEmail?: string | null
   onNavigate: (page: WorkspacePage) => void
+  onOpenProjects?: () => void
+  onOpenSignIn?: () => void
+  onSignOut?: () => void
+  isProjectsActive?: boolean
   children: ReactNode
 }
 
@@ -26,14 +41,19 @@ function Brand() {
   )
 }
 
-function Navigation({ activePage, hasResult = false, onNavigate, mobile = false }: Pick<AppShellProps, 'activePage' | 'hasResult' | 'onNavigate'> & { mobile?: boolean }) {
-  const activeIndex = NAV_ITEMS.findIndex((item) => item.id === activePage)
+function Navigation({
+  activePage,
+  hasResult = false,
+  onNavigate,
+  mobile = false,
+}: Pick<AppShellProps, 'activePage' | 'hasResult' | 'onNavigate'> & { mobile?: boolean }) {
+  const activeIndex = activePage ? NAV_ITEMS.findIndex((item) => item.id === activePage) : -1
 
   return (
     <nav aria-label="Workspace navigation" className={mobile ? 'scrollbar-subtle flex gap-1 overflow-x-auto px-3 pb-2' : 'space-y-0.5'}>
       {NAV_ITEMS.map((item, index) => {
         const active = item.id === activePage
-        const completed = hasResult && index < activeIndex
+        const completed = hasResult && activeIndex >= 0 && index < activeIndex
         return (
           <button
             key={item.id}
@@ -73,9 +93,111 @@ function Navigation({ activePage, hasResult = false, onNavigate, mobile = false 
   )
 }
 
-export function AppShell({ activePage, hasResult = false, onNavigate, children }: AppShellProps) {
-  const currentLabel = NAV_ITEMS.find((item) => item.id === activePage)?.label ?? 'Workspace'
-  const currentNumber = NAV_ITEMS.find((item) => item.id === activePage)?.number ?? '01'
+function ModeStatusLabel({
+  state,
+  authStatus,
+  userEmail,
+  onOpenSignIn,
+  onSignOut,
+}: {
+  state?: SupabaseEnvState
+  authStatus?: AuthStatus
+  userEmail?: string | null
+  onOpenSignIn?: () => void
+  onSignOut?: () => void
+}) {
+  if (!state || state.status === 'guest-mode') {
+    return <p className="mt-1 font-mono text-[10px] text-[#8A8A91]">Local guest mode</p>
+  }
+  if (state.status === 'error') {
+    return <p className="mt-1 font-mono text-[10px] text-[#C26458]">Config error · local mode</p>
+  }
+  if (authStatus === 'loading') {
+    return <p className="mt-1 font-mono text-[10px] text-[#8A8A91]">Checking session...</p>
+  }
+  if (authStatus === 'authenticated' && userEmail) {
+    return (
+      <div className="mt-1.5 space-y-1.5">
+        <p className="truncate font-mono text-[10px] text-[#4E8A6E]" title={userEmail}>
+          Cloud · {userEmail}
+        </p>
+        {onSignOut && (
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="text-[11px] text-[#8A8A91] underline decoration-[#323236] underline-offset-2 hover:text-[#ECECEF]"
+          >
+            Sign out
+          </button>
+        )}
+      </div>
+    )
+  }
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      <p className="font-mono text-[10px] text-[#8A8A91]">Local guest mode</p>
+      {onOpenSignIn && (
+        <button
+          type="button"
+          onClick={onOpenSignIn}
+          className="text-[11px] font-medium text-[#ECECEF] underline decoration-[#323236] underline-offset-2 hover:decoration-[#ECECEF]"
+        >
+          Sign in for cloud sync
+        </button>
+      )}
+    </div>
+  )
+}
+
+function HeaderSaveStatus({ status }: { status?: SaveStatus }) {
+  if (!status || status.kind === 'idle') return null
+  if (status.kind === 'saving') {
+    return (
+      <span className="font-mono text-[11px] text-[#8A8A91]" role="status" aria-live="polite">
+        Saving...
+      </span>
+    )
+  }
+  if (status.kind === 'saved') {
+    return (
+      <span className="hidden font-mono text-[11px] text-[#4E8A6E] sm:inline" role="status" aria-live="polite">
+        Saved · {formatReadableTimestamp(status.updatedAt)}
+      </span>
+    )
+  }
+  if (status.kind === 'conflict') {
+    return (
+      <span className="font-mono text-[11px] font-medium text-[#D49A4A]" role="alert">
+        Save conflict
+      </span>
+    )
+  }
+  return (
+    <span className="font-mono text-[11px] font-medium text-[#D48379]" role="alert">
+      Save failed
+    </span>
+  )
+}
+
+export function AppShell({
+  activePage,
+  activeSectionLabel,
+  activeProjectName,
+  hasResult = false,
+  saveStatus,
+  supabaseEnvState,
+  authStatus,
+  userEmail,
+  onNavigate,
+  onOpenProjects,
+  onOpenSignIn,
+  onSignOut,
+  isProjectsActive = false,
+  children,
+}: AppShellProps) {
+  const matchedNav = activePage ? NAV_ITEMS.find((item) => item.id === activePage) : undefined
+  const currentLabel = activeSectionLabel ?? matchedNav?.label ?? 'Workspace'
+  const currentNumber = matchedNav?.number ?? null
 
   return (
     <div className="print-root min-h-screen bg-[#0E0E10] text-[#ECECEF] lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
@@ -87,8 +209,31 @@ export function AppShell({ activePage, hasResult = false, onNavigate, children }
           Workspace
         </div>
         <Navigation activePage={activePage} hasResult={hasResult} onNavigate={onNavigate} />
+        {onOpenProjects && (
+          <div className="mt-5 border-t border-[#222225] pt-4">
+            <button
+              type="button"
+              aria-current={isProjectsActive ? 'page' : undefined}
+              onClick={onOpenProjects}
+              className={`flex min-h-9 w-full items-center justify-between rounded-[6px] px-2.5 text-left text-[13px] transition-[border-color,opacity,background-color] duration-150 ${
+                isProjectsActive
+                  ? 'border border-[#222225] bg-[#18181B] font-medium text-[#ECECEF]'
+                  : 'border border-transparent text-[#8A8A91] hover:bg-[#141417] hover:text-[#ECECEF]'
+              }`}
+            >
+              <span>Projects</span>
+            </button>
+          </div>
+        )}
         <div className="mt-auto border-t border-[#222225] px-2 pt-4">
           <p className="text-[11px] text-[#8A8A91]">Khushi · Durgesh · Kaustav</p>
+          <ModeStatusLabel
+            state={supabaseEnvState}
+            authStatus={authStatus}
+            userEmail={userEmail}
+            onOpenSignIn={onOpenSignIn}
+            onSignOut={onSignOut}
+          />
           <p className="mt-1 font-mono text-[10px] text-[#8A8A91]/70">v1.1.0</p>
         </div>
       </aside>
@@ -97,13 +242,38 @@ export function AppShell({ activePage, hasResult = false, onNavigate, children }
         <header className="workspace-navigation border-b border-[#222225] bg-[#0E0E10]">
           <div className="flex min-h-[52px] items-center justify-between px-4 sm:px-6 lg:px-8">
             <div className="lg:hidden"><Brand /></div>
-            <div className="hidden text-[13px] text-[#8A8A91] lg:flex lg:items-center">
+            <div className="hidden min-w-0 items-center text-[13px] text-[#8A8A91] lg:flex">
               <span>Workspace</span>
+              {activeProjectName && (
+                <>
+                  <span className="mx-2 text-[#323236]">/</span>
+                  <span className="max-w-[220px] truncate text-[#B4B4BC]">{activeProjectName}</span>
+                </>
+              )}
               <span className="mx-2 text-[#323236]">/</span>
               <span className="font-medium text-[#ECECEF]">{currentLabel}</span>
             </div>
-            <div className="font-mono text-xs tabular-nums text-[#8A8A91]" aria-label={`Workspace section ${currentNumber} of 03`}>
-              {currentNumber}<span className="mx-1.5 text-[#323236]">/</span>03
+            <div className="flex items-center gap-3">
+              <HeaderSaveStatus status={saveStatus} />
+              {onOpenProjects && (
+                <button
+                  type="button"
+                  aria-current={isProjectsActive ? 'page' : undefined}
+                  onClick={onOpenProjects}
+                  className={`rounded-[6px] px-2 py-1 text-[12px] font-medium transition-colors lg:hidden ${
+                    isProjectsActive ? 'bg-[#18181B] text-[#ECECEF]' : 'text-[#8A8A91] hover:text-[#ECECEF]'
+                  }`}
+                >
+                  Projects
+                </button>
+              )}
+              {currentNumber ? (
+                <div className="font-mono text-xs tabular-nums text-[#8A8A91]" aria-label={`Workspace section ${currentNumber} of 03`}>
+                  {currentNumber}<span className="mx-1.5 text-[#323236]">/</span>03
+                </div>
+              ) : (
+                <div className="font-mono text-[11px] text-[#8A8A91]">{currentLabel}</div>
+              )}
             </div>
           </div>
           <div className="border-t border-[#222225] lg:hidden">
@@ -112,6 +282,19 @@ export function AppShell({ activePage, hasResult = false, onNavigate, children }
         </header>
 
         <main className="print-main mx-auto w-full min-w-0 max-w-[1280px] flex-1 px-4 py-6 sm:px-6 sm:py-7 lg:px-8 lg:py-8">
+          {supabaseEnvState?.status === 'error' && (
+            <div
+              role="alert"
+              className="print-hide mb-6 rounded-[6px] border border-[#C26458]/45 bg-[#141417] px-4 py-3 text-[13px] leading-5 text-[#ECECEF]"
+            >
+              <p className="font-medium text-[#D48379]">{supabaseEnvState.message}</p>
+              <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-[12px] text-[#B4B4BC]">
+                {supabaseEnvState.issues.map((issue) => (
+                  <li key={issue}>{issue}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           {children}
         </main>
       </div>

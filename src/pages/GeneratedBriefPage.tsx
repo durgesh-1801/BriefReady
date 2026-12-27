@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import type { AnalysisResult, Classification, Evidence } from '../engine/types.ts'
+import { MAX_CLARIFICATION_ANSWER_LENGTH, MAX_CLARIFICATION_AUTHOR_LENGTH } from '../engine/analyzeRequest.ts'
+import type { AnalysisResult, Classification, ClientClarification, Evidence } from '../engine/types.ts'
 import { validateEvidence } from '../engine/evidenceValidator.ts'
 import type { QuestionPriority } from '../engine/questionGenerator.ts'
 import { Button } from '../components/Button.tsx'
@@ -12,6 +13,7 @@ import {
   type ChecklistStatusFilter,
   type DeliverablesChecklist,
 } from '../utils/deliverablesChecklist.ts'
+import { formatReadableTimestamp } from '../utils/formatTimestamp.ts'
 import { groupQuestionsByPriority, QUESTION_PRIORITY_ORDER, type QuestionWorkspace, type WorkspaceQuestion } from '../utils/questionWorkspace.ts'
 import {
   copyToSystemClipboard,
@@ -37,6 +39,8 @@ interface CitationItem {
 
 interface GeneratedBriefPageProps {
   result: AnalysisResult | null
+  analysisStale?: boolean
+  clarifications?: readonly ClientClarification[]
   generated: GeneratedBriefDocument | null
   editable: EditableBriefDocument | null
   checklist: DeliverablesChecklist | null
@@ -58,6 +62,8 @@ interface GeneratedBriefPageProps {
   onAddQuestion: (wording: string, priority: QuestionPriority) => void
   onRemoveQuestion: (questionId: string) => void
   onResetQuestionWording: (questionId: string) => void
+  onRecordClarification?: (clarification: ClientClarification) => void
+  onRemoveClarification?: (questionId: string) => void
 }
 
 function evidenceKey(evidence: Evidence): string {
@@ -310,24 +316,177 @@ const QUESTION_GROUP_LABELS: Readonly<Record<QuestionPriority, string>> = {
   'nice-to-have': 'Nice to have',
 }
 
+function ClarificationAnswerBox({
+  questionId,
+  relatedDecisionId,
+  existing,
+  analysisStale,
+  onSave,
+  onRemove,
+}: {
+  questionId: string
+  relatedDecisionId: string | null
+  existing: ClientClarification | undefined
+  analysisStale: boolean
+  onSave: (clarification: ClientClarification) => void
+  onRemove: (questionId: string) => void
+}) {
+  const [answerDraft, setAnswerDraft] = useState(existing?.answer ?? '')
+  const [authorDraft, setAuthorDraft] = useState(existing?.author ?? 'Client')
+  const [validationError, setValidationError] = useState<string | null>(null)
+
+  const handleSave = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (analysisStale) {
+      setValidationError('Re-run analysis before recording clarifications for updated request or context.')
+      return
+    }
+    const trimmedAnswer = answerDraft.trim()
+    if (trimmedAnswer.length === 0) {
+      setValidationError('Enter a clarification answer before saving.')
+      return
+    }
+    if (trimmedAnswer.length > MAX_CLARIFICATION_ANSWER_LENGTH) {
+      setValidationError(`Clarification answer must be ${MAX_CLARIFICATION_ANSWER_LENGTH} characters or fewer.`)
+      return
+    }
+    setValidationError(null)
+    onSave({
+      questionId,
+      relatedDecisionId: relatedDecisionId ?? undefined,
+      answer: trimmedAnswer,
+      author: (authorDraft.trim() || 'Client').slice(0, MAX_CLARIFICATION_AUTHOR_LENGTH),
+      timestamp: new Date().toISOString(),
+    })
+  }
+
+  const authorInputId = `clarification-author-${questionId}`
+  const answerInputId = `clarification-answer-${questionId}`
+
+  return (
+    <div className="mt-3 rounded-[6px] border border-[#222225] bg-[#111113]/60 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8A8A91]">
+        <span className="font-mono uppercase tracking-[0.08em]">Client clarification · Separate provenance</span>
+        {existing && (
+          <span>Recorded by {existing.author} · {formatReadableTimestamp(existing.timestamp)}</span>
+        )}
+      </div>
+      {existing && (
+        <p className="mt-1.5 whitespace-pre-wrap break-words text-[13px] leading-5 text-[#ECECEF]">
+          {existing.answer}
+        </p>
+      )}
+      <p className="mt-1 text-[11px] text-[#8A8A91]">
+        Clarification answers are stored separately and are never treated as quotes from the original request.
+      </p>
+      {analysisStale && (
+        <p role="status" className="mt-2 text-[11px] font-medium text-[#D49A4A]">
+          Analysis is stale. Re-run analysis before saving or updating clarifications.
+        </p>
+      )}
+      <form onSubmit={handleSave} className="print-hide mt-2.5 space-y-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[160px_minmax(0,1fr)]">
+          <div className="space-y-1">
+            <label htmlFor={authorInputId} className="block text-[11px] font-medium text-[#8A8A91]">
+              Author
+            </label>
+            <input
+              id={authorInputId}
+              value={authorDraft}
+              maxLength={MAX_CLARIFICATION_AUTHOR_LENGTH}
+              disabled={analysisStale}
+              onChange={(event) => {
+                setAuthorDraft(event.currentTarget.value)
+                if (validationError) setValidationError(null)
+              }}
+              placeholder="Client"
+              className="min-h-8 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-2.5 text-xs text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+            />
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor={answerInputId} className="block text-[11px] font-medium text-[#8A8A91]">
+                Clarification answer
+              </label>
+              <span className="font-mono text-[10px] tabular-nums text-[#8A8A91]">
+                {answerDraft.length} / {MAX_CLARIFICATION_ANSWER_LENGTH}
+              </span>
+            </div>
+            <input
+              id={answerInputId}
+              value={answerDraft}
+              maxLength={MAX_CLARIFICATION_ANSWER_LENGTH}
+              disabled={analysisStale}
+              aria-invalid={Boolean(validationError)}
+              onChange={(event) => {
+                setAnswerDraft(event.currentTarget.value)
+                if (validationError) setValidationError(null)
+              }}
+              placeholder="Record answer with separate provenance..."
+              className="min-h-8 w-full min-w-0 rounded-[6px] border border-[#222225] bg-[#0E0E10] px-2.5 text-xs text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+            />
+          </div>
+        </div>
+        {validationError && (
+          <p role="alert" className="text-[11px] font-medium text-[#D48379]">
+            {validationError}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="submit"
+            variant="secondary"
+            className="min-h-8 px-2.5 py-1 text-xs"
+            disabled={analysisStale}
+          >
+            {existing ? 'Update clarification' : 'Save clarification'}
+          </Button>
+          {existing && (
+            <Button
+              type="button"
+              variant="quiet"
+              className="min-h-8 px-2 py-1 text-xs"
+              onClick={() => {
+                setAnswerDraft('')
+                setValidationError(null)
+                onRemove(questionId)
+              }}
+            >
+              Remove clarification
+            </Button>
+          )}
+        </div>
+      </form>
+    </div>
+  )
+}
+
 function ClientQuestionsEditor({
   workspace,
   result,
+  clarifications,
+  analysisStale,
   onEdit,
   onChangePriority,
   onToggleResolved,
   onAdd,
   onRemove,
   onResetWording,
+  onRecordClarification,
+  onRemoveClarification,
 }: {
   workspace: QuestionWorkspace
   result: AnalysisResult
+  clarifications: readonly ClientClarification[]
+  analysisStale: boolean
   onEdit: (questionId: string, wording: string) => void
   onChangePriority: (questionId: string, priority: QuestionPriority) => void
   onToggleResolved: (questionId: string) => void
   onAdd: (wording: string, priority: QuestionPriority) => void
   onRemove: (questionId: string) => void
   onResetWording: (questionId: string) => void
+  onRecordClarification?: (clarification: ClientClarification) => void
+  onRemoveClarification?: (questionId: string) => void
 }) {
   const [questionDraft, setQuestionDraft] = useState('')
   const [priorityDraft, setPriorityDraft] = useState<QuestionPriority>('should')
@@ -423,6 +582,25 @@ function ClientQuestionsEditor({
                             <dd className="leading-5 text-[#B4B4BC]">{question.reason}</dd>
                           </dl>
                           <QuestionEvidence question={question} originalRequest={result.originalRequest} />
+                          {onRecordClarification && onRemoveClarification && (() => {
+                            const normalizedQuestionId = question.origin === 'engine'
+                              ? question.id.replace(/^engine-/u, '')
+                              : question.id
+                            const existingClarification = clarifications.find((entry) =>
+                              entry.questionId === normalizedQuestionId,
+                            )
+                            return (
+                              <ClarificationAnswerBox
+                                key={`${normalizedQuestionId}:${existingClarification?.timestamp ?? 'none'}:${existingClarification?.answer ?? ''}:${existingClarification?.author ?? ''}`}
+                                questionId={normalizedQuestionId}
+                                relatedDecisionId={question.relatedDecisionId}
+                                existing={existingClarification}
+                                analysisStale={analysisStale}
+                                onSave={onRecordClarification}
+                                onRemove={onRemoveClarification}
+                              />
+                            )
+                          })()}
                         </div>
                       </div>
                     </li>
@@ -686,6 +864,8 @@ function EvidenceInspectorRail({
 
 export function GeneratedBriefPage({
   result,
+  analysisStale = false,
+  clarifications,
   generated,
   editable,
   checklist,
@@ -707,6 +887,8 @@ export function GeneratedBriefPage({
   onAddQuestion,
   onRemoveQuestion,
   onResetQuestionWording,
+  onRecordClarification,
+  onRemoveClarification,
 }: GeneratedBriefPageProps) {
   const [noteDraft, setNoteDraft] = useState('')
   const [exportFeedback, setExportFeedback] = useState<ExportFeedback | null>(null)
@@ -782,9 +964,18 @@ export function GeneratedBriefPage({
   }
 
   const { citations, tagByKey } = buildBriefCitations(editable, result.originalRequest)
+  const activeClarifications = clarifications ?? result.clarifications
 
   return (
     <div className="min-w-0 space-y-6">
+      {analysisStale && (
+        <div
+          role="status"
+          className="print-hide rounded-[6px] border border-[#D49A4A]/45 bg-[#141417] px-4 py-2.5 text-[12px] text-[#D49A4A]"
+        >
+          This brief is based on an earlier request or context. Re-run analysis from New analysis to refresh findings.
+        </div>
+      )}
       <div className="print-hide flex flex-col gap-4 border-b border-[#222225] pb-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
@@ -905,12 +1096,16 @@ export function GeneratedBriefPage({
           <ClientQuestionsEditor
             workspace={questionWorkspace}
             result={result}
+            clarifications={activeClarifications}
+            analysisStale={analysisStale}
             onEdit={onEditQuestion}
             onChangePriority={onChangeQuestionPriority}
             onToggleResolved={onToggleQuestionResolved}
             onAdd={onAddQuestion}
             onRemove={onRemoveQuestion}
             onResetWording={onResetQuestionWording}
+            onRecordClarification={onRecordClarification}
+            onRemoveClarification={onRemoveClarification}
           />
 
           <section className="print-surface print-section rounded-[6px] border border-[#222225] bg-[#141417] p-4 sm:p-5" aria-labelledby="user-notes-heading">

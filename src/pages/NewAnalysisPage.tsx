@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import type { SupportedCurrency } from '../engine/budget.ts'
+import type { ProjectType } from '../engine/checklists.ts'
+import type { AnalysisContext, DomainProfile } from '../engine/types.ts'
 import { SAMPLE_REQUESTS } from '../data/sampleRequests.ts'
 import { Button } from '../components/Button.tsx'
 import { StatusLegend } from '../components/StatusLegend.tsx'
@@ -7,21 +10,54 @@ import { focusRequestError } from '../utils/focusRequestError.ts'
 
 interface NewAnalysisPageProps {
   request: string
+  context?: AnalysisContext
+  analysisStale?: boolean
   error: string | null
   isAnalyzing: boolean
   hasResult: boolean
   onRequestChange: (request: string) => void
+  onContextChange?: (context: AnalysisContext) => void
   onSelectSample: (request: string) => void
   onClear: () => void
   onAnalyze: () => void
 }
 
+function parseProjectTypeOverride(value: string): ProjectType | undefined {
+  if (
+    value === 'website' ||
+    value === 'mobile-application' ||
+    value === 'web-application' ||
+    value === 'general-software' ||
+    value === 'unknown'
+  ) {
+    return value
+  }
+  return undefined
+}
+
+function parseDomainProfile(value: string): DomainProfile {
+  if (value === 'ecommerce' || value === 'saas' || value === 'portfolio' || value === 'event') {
+    return value
+  }
+  return 'general'
+}
+
+function parseCurrencyHint(value: string): SupportedCurrency | undefined {
+  if (value === 'INR' || value === 'USD' || value === 'GBP' || value === 'EUR') {
+    return value
+  }
+  return undefined
+}
+
 export function NewAnalysisPage({
   request,
+  context = {},
+  analysisStale = false,
   error,
   isAnalyzing,
   hasResult,
   onRequestChange,
+  onContextChange,
   onSelectSample,
   onClear,
   onAnalyze,
@@ -69,6 +105,15 @@ export function NewAnalysisPage({
         </p>
       </div>
 
+      {analysisStale && (
+        <div
+          role="status"
+          className="rounded-[6px] border border-[#D49A4A]/45 bg-[#141417] px-4 py-2.5 text-[12px] leading-5 text-[#D49A4A]"
+        >
+          The request or analysis context changed after your last analysis. Re-run analysis to refresh findings and readiness.
+        </div>
+      )}
+
       <form
         onSubmit={handleSubmit}
         aria-busy={isAnalyzing}
@@ -87,28 +132,99 @@ export function NewAnalysisPage({
         </div>
 
         <div className="space-y-5 p-5">
-          <div className="max-w-md space-y-1.5">
-            <label htmlFor="sample-request" className="block text-[13px] font-medium text-[#ECECEF]">
-              Sample request
-            </label>
-            <select
-              id="sample-request"
-              value=""
-              disabled={isAnalyzing}
-              onChange={(event) => {
-                const sample = SAMPLE_REQUESTS.find((item) => item.id === event.currentTarget.value)
-                if (sample) {
-                  setFileError(null)
-                  onSelectSample(sample.request)
-                }
-              }}
-              className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] transition-[border-color] duration-150 hover:border-[#323236] focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <option value="">Choose a sample request...</option>
-              {SAMPLE_REQUESTS.map((sample) => (
-                <option key={sample.id} value={sample.id}>{sample.label}</option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
+            <div className="space-y-1.5">
+              <label htmlFor="sample-request" className="block text-[13px] font-medium text-[#ECECEF]">
+                Sample request
+              </label>
+              <select
+                id="sample-request"
+                value=""
+                disabled={isAnalyzing}
+                onChange={(event) => {
+                  const sample = SAMPLE_REQUESTS.find((item) => item.id === event.currentTarget.value)
+                  if (sample) {
+                    setFileError(null)
+                    onSelectSample(sample.request)
+                  }
+                }}
+                className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] transition-[border-color] duration-150 hover:border-[#323236] focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <option value="">Choose a sample request...</option>
+                {SAMPLE_REQUESTS.map((sample) => (
+                  <option key={sample.id} value={sample.id}>{sample.label}</option>
+                ))}
+              </select>
+            </div>
+
+            {onContextChange && (
+              <>
+                <div className="space-y-1.5">
+                  <label htmlFor="context-project-type" className="block text-[13px] font-medium text-[#ECECEF]">
+                    Project type
+                  </label>
+                  <select
+                    id="context-project-type"
+                    value={context.projectTypeOverride ?? ''}
+                    disabled={isAnalyzing}
+                    onChange={(event) => {
+                      const override = parseProjectTypeOverride(event.currentTarget.value)
+                      onContextChange({ ...context, projectTypeOverride: override })
+                    }}
+                    className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] transition-[border-color] duration-150 hover:border-[#323236] focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <option value="">Auto-detect</option>
+                    <option value="website">Website</option>
+                    <option value="mobile-application">Mobile application</option>
+                    <option value="web-application">Web application</option>
+                    <option value="general-software">General software</option>
+                    <option value="unknown">Unknown</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="context-domain-profile" className="block text-[13px] font-medium text-[#ECECEF]">
+                    Domain profile
+                  </label>
+                  <select
+                    id="context-domain-profile"
+                    value={context.domainProfile ?? 'general'}
+                    disabled={isAnalyzing}
+                    onChange={(event) => {
+                      onContextChange({ ...context, domainProfile: parseDomainProfile(event.currentTarget.value) })
+                    }}
+                    className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] transition-[border-color] duration-150 hover:border-[#323236] focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <option value="general">General</option>
+                    <option value="ecommerce">E-commerce</option>
+                    <option value="saas">SaaS</option>
+                    <option value="portfolio">Portfolio</option>
+                    <option value="event">Event</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="context-currency-hint" className="block text-[13px] font-medium text-[#ECECEF]">
+                    Currency hint
+                  </label>
+                  <select
+                    id="context-currency-hint"
+                    value={context.currencyHint ?? ''}
+                    disabled={isAnalyzing}
+                    onChange={(event) => {
+                      onContextChange({ ...context, currencyHint: parseCurrencyHint(event.currentTarget.value) })
+                    }}
+                    className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] transition-[border-color] duration-150 hover:border-[#323236] focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <option value="">Auto</option>
+                    <option value="INR">INR (₹)</option>
+                    <option value="USD">USD ($)</option>
+                    <option value="GBP">GBP (£)</option>
+                    <option value="EUR">EUR (€)</option>
+                  </select>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="space-y-2">

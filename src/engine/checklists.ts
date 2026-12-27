@@ -1,10 +1,11 @@
+import { extractBudgetExpressions, type BudgetExpression } from './budget.ts'
 import type { PotentialContradiction, ContradictionCategory } from './contradictions.ts'
 import { extractCandidates } from './extractors.ts'
 import type { ExtractionCandidate, ExtractionCategory } from './extractors.ts'
-import { segmentRequest } from './segmenter.ts'
+import { segmentRequest, type RequestSegment } from './segmenter.ts'
 import { validateEvidence } from './evidenceValidator.ts'
 import type { VagueTermCategory, VagueTermDetection } from './vagueTerms.ts'
-import type { Evidence } from './types.ts'
+import type { DomainProfile, Evidence } from './types.ts'
 
 export type ProjectType =
   | 'website'
@@ -86,12 +87,130 @@ const COMMON_SCOPE_CLEAR = [
 ] as const
 
 const COMMON_BUDGET_MENTION = [ /\b(?:budget|cost|price|fee|spend)\b/iu ] as const
-const COMMON_BUDGET_CLEAR = [ /\b(?:budget|cost|price|fee)\s*(?:is|of|:|=)?\s*(?:[$£€]\s?\d[\d,.]*|\d[\d,.]*\s*(?:USD|GBP|EUR|dollars?|pounds?|euros?))\b/iu ] as const
+const COMMON_BUDGET_CLEAR = [ /\b(?:budget|cost|price|fee)\s*(?:is|of|:|=)?\s*(?:(?:₹|INR|Rs\.?|\$|£|€)\s?\d[\d,.]*(?:\s*(?:-|–|—|to)\s*(?:₹|INR|Rs\.?|\$|£|€)?\s?\d[\d,.]*)?\s*(?:crores?|cr|lakhs?|lacs?|L|k|m)?|\d[\d,.]*(?:\s*(?:-|–|—|to)\s*\d[\d,.]*)?\s*(?:crores?|cr|lakhs?|lacs?|USD|GBP|EUR|INR|rupees?|dollars?|pounds?|euros?))\b/iu ] as const
 const COMMON_TIMELINE_MENTION = [ /\b(?:timeline|milestones?|deadline|due date|launch date|delivery date)\b/iu ] as const
 const COMMON_BUDGET_VAGUE: readonly VagueTermCategory[] = ['open-commitment']
+const COMMON_BUDGET_CONFLICT: readonly ContradictionCategory[] = ['budget']
 const COMMON_TIMELINE_VAGUE: readonly VagueTermCategory[] = ['relative-time']
 const COMMON_TIMELINE_CONFLICT: readonly ContradictionCategory[] = ['deadline']
 const COMMON_FEATURE_CONFLICT: readonly ContradictionCategory[] = ['feature']
+
+/** Additional domain-specific decision templates applied only when explicitly requested. */
+export const DOMAIN_CHECKLIST_TEMPLATES: Readonly<Record<Exclude<DomainProfile, 'general'>, readonly ChecklistDecisionTemplate[]>> = {
+  ecommerce: [
+    {
+      key: 'payment-gateway-methods',
+      label: 'Payment gateway and methods',
+      candidateCategories: ['feature'],
+      candidateKeywords: ['razorpay', 'upi', 'payment', 'checkout'],
+      mentionPatterns: [/\b(?:razorpay|upi|stripe|paypal|payment gateway|cod|cash on delivery|payments?)\b/iu],
+    },
+    {
+      key: 'catalog-inventory',
+      label: 'Product catalog and inventory rules',
+      mentionPatterns: [/\b(?:catalog|inventory|sku|stock|variants?|categories|products?)\b/iu],
+      clearPatterns: [/\b(?:\d+\s+products?|inventory tracking|sku management)\b/iu],
+    },
+    {
+      key: 'shipping-tax',
+      label: 'Shipping, delivery zones, and tax/GST',
+      mentionPatterns: [/\b(?:shipping|delivery zones?|gst|tax|courier|shiprocket|fulfillment)\b/iu],
+      clearPatterns: [/\b(?:gst inclusive|flat[- ]rate shipping|shiprocket|pan[- ]india shipping)\b/iu],
+    },
+    {
+      key: 'order-returns-policy',
+      label: 'Cancellation, refund, and return policy',
+      mentionPatterns: [/\b(?:refunds?|returns?|cancellations?|exchange policy)\b/iu],
+      clearPatterns: [/\b(?:\d+[- ]day return|no refund|refund within \d+ days)\b/iu],
+    },
+  ],
+  saas: [
+    {
+      key: 'auth-tenancy',
+      label: 'Authentication and multi-tenancy model',
+      candidateCategories: ['feature'],
+      candidateKeywords: ['authentication', 'login'],
+      mentionPatterns: [/\b(?:sso|oauth|multi[- ]tenant|organizations?|workspaces?|auth(?:entication)?|login)\b/iu],
+      clearPatterns: [/\b(?:multi[- ]tenant|single[- ]tenant|sso via \w+|oauth|email\/password auth)\b/iu],
+    },
+    {
+      key: 'billing-plans',
+      label: 'Subscription tiers and billing model',
+      candidateCategories: ['feature'],
+      candidateKeywords: ['subscription'],
+      mentionPatterns: [/\b(?:subscriptions?|billing|pricing tiers?|free trial|plans?|metering|invoices?)\b/iu],
+      clearPatterns: [/\b(?:monthly|annual)\s+(?:billing|subscription|plans?)\b/iu],
+    },
+    {
+      key: 'onboarding-roles',
+      label: 'User onboarding and team roles',
+      mentionPatterns: [/\b(?:onboarding|rbac|team roles?|invites?|permissions?|admin|viewer|editor)\b/iu],
+      clearPatterns: [/\b(?:roles? include|admin and member|rbac)\b/iu],
+    },
+    {
+      key: 'sla-uptime',
+      label: 'Availability, SLA, and support expectations',
+      vagueCategories: ['quality-expectation'],
+      mentionPatterns: [/\b(?:sla|uptime|availability|backups?|support hours|monitoring)\b/iu],
+      clearPatterns: [/\b\d{2}(?:\.\d+)?%\s*uptime\b/iu],
+    },
+  ],
+  portfolio: [
+    {
+      key: 'project-showcase-structure',
+      label: 'Portfolio categories and case-study structure',
+      mentionPatterns: [/\b(?:case stud(?:y|ies)|galleries|gallery|portfolio|projects?|categories|collections?)\b/iu],
+      clearPatterns: [/\b(?:\d+\s+(?:case studies|projects|galleries))\b/iu],
+    },
+    {
+      key: 'media-assets',
+      label: 'High-resolution media and asset ownership',
+      candidateCategories: ['responsibility'],
+      candidateKeywords: ['photo', 'image', 'video', 'media', 'asset'],
+      mentionPatterns: [/\b(?:photos?|images?|videos?|media|high[- ]res|portfolio assets?)\b/iu],
+    },
+    {
+      key: 'contact-inquiry',
+      label: 'Client inquiry or booking flow',
+      candidateCategories: ['feature'],
+      candidateKeywords: ['contact form', 'booking'],
+      mentionPatterns: [/\b(?:contact form|inquir(?:y|ies)|booking|calendly|whatsapp)\b/iu],
+    },
+    {
+      key: 'cms-updates',
+      label: 'Self-serve content updates (CMS)',
+      mentionPatterns: [/\b(?:cms|wordpress|webflow|edit content|update projects|self[- ]serve)\b/iu],
+      clearPatterns: [/\b(?:wordpress|webflow|sanity|contentful)\b/iu],
+    },
+  ],
+  event: [
+    {
+      key: 'event-date-venue',
+      label: 'Event date, timezone, and venue details',
+      candidateCategories: ['timeline'],
+      mentionPatterns: [/\b(?:venue|location|timezone|event date|hall|online event|hybrid)\b/iu],
+      clearPatterns: [/\b(?:venue is|held at|online via)\s+\S+/iu],
+    },
+    {
+      key: 'registration-ticketing',
+      label: 'Registration form and ticketing flow',
+      candidateCategories: ['feature'],
+      candidateKeywords: ['registration', 'payment', 'razorpay', 'upi'],
+      mentionPatterns: [/\b(?:registration|ticketing|tickets?|passes|check[- ]in|qr code)\b/iu],
+    },
+    {
+      key: 'capacity-rsvp',
+      label: 'Attendee capacity and waitlist rules',
+      mentionPatterns: [/\b(?:capacity|seats?|attendees?|waitlist|rsvp|max(?:imum)? guests?)\b/iu],
+      clearPatterns: [/\b\d+\s+(?:seats?|attendees?|guests?|participants?)\b/iu],
+    },
+    {
+      key: 'schedule-speakers',
+      label: 'Event schedule, agenda, and speaker info',
+      mentionPatterns: [/\b(?:schedule|agenda|speakers?|sessions?|tracks?|lineup)\b/iu],
+    },
+  ],
+}
 
 /** Defaults are project-specific and can be replaced or selectively configured by callers. */
 export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplates = {
@@ -145,8 +264,8 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplates = {
     {
       key: 'domain-hosting',
       label: 'Domain and hosting',
-      mentionPatterns: [/\b(?:domain|hosting|hosted|deployment|deploy|AWS|Azure|Google Cloud)\b/iu],
-      clearPatterns: [ /\b(?:domain name is|domain is)\s+[\p{L}\p{N}.-]+|\b(?:hosted on|hosting provided by|deploy(?:ed)? to)\s+(?:AWS|Azure|Google Cloud|Firebase|Supabase)\b/iu ],
+      mentionPatterns: [/\b(?:domain|hosting|hosted|deployment|deploy|AWS|Azure|Google Cloud|Vercel|Netlify|Cloudflare)\b/iu],
+      clearPatterns: [ /\b(?:domain name is|domain is)\s+[\p{L}\p{N}.-]+|\b(?:hosted on|hosting provided by|deploy(?:ed)? to|on)\s+(?:AWS|Azure|Google Cloud|Firebase|Supabase|Vercel|Netlify|Cloudflare)\b/iu ],
     },
     {
       key: 'responsive-mobile',
@@ -166,6 +285,7 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplates = {
       key: 'budget',
       label: 'Budget',
       vagueCategories: COMMON_BUDGET_VAGUE,
+      contradictionCategories: COMMON_BUDGET_CONFLICT,
       mentionPatterns: COMMON_BUDGET_MENTION,
       clearPatterns: COMMON_BUDGET_CLEAR,
     },
@@ -243,6 +363,7 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplates = {
       key: 'budget',
       label: 'Budget',
       vagueCategories: COMMON_BUDGET_VAGUE,
+      contradictionCategories: COMMON_BUDGET_CONFLICT,
       mentionPatterns: COMMON_BUDGET_MENTION,
       clearPatterns: COMMON_BUDGET_CLEAR,
     },
@@ -304,8 +425,8 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplates = {
       key: 'hosting-deployment',
       label: 'Hosting and deployment',
       candidateCategories: ['platform'],
-      candidateKeywords: ['aws', 'azure', 'google cloud', 'firebase', 'supabase'],
-      mentionPatterns: [/\b(?:hosting|deployment|deploy|hosted)\b/iu],
+      candidateKeywords: ['aws', 'azure', 'google cloud', 'firebase', 'supabase', 'vercel', 'netlify', 'cloudflare'],
+      mentionPatterns: [/\b(?:hosting|deployment|deploy|hosted|vercel|netlify|cloudflare)\b/iu],
       clearPatterns: [/\b(?:hosted on|deploy(?:ed)? to|hosting provided by)\b/iu],
     },
     {
@@ -327,6 +448,7 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplates = {
       key: 'budget',
       label: 'Budget',
       vagueCategories: COMMON_BUDGET_VAGUE,
+      contradictionCategories: COMMON_BUDGET_CONFLICT,
       mentionPatterns: COMMON_BUDGET_MENTION,
       clearPatterns: COMMON_BUDGET_CLEAR,
     },
@@ -403,6 +525,7 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplates = {
       key: 'budget',
       label: 'Budget',
       vagueCategories: COMMON_BUDGET_VAGUE,
+      contradictionCategories: COMMON_BUDGET_CONFLICT,
       mentionPatterns: COMMON_BUDGET_MENTION,
       clearPatterns: COMMON_BUDGET_CLEAR,
     },
@@ -425,6 +548,7 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplates = {
       key: 'budget',
       label: 'Budget',
       vagueCategories: COMMON_BUDGET_VAGUE,
+      contradictionCategories: COMMON_BUDGET_CONFLICT,
       mentionPatterns: COMMON_BUDGET_MENTION,
       clearPatterns: COMMON_BUDGET_CLEAR,
     },
@@ -445,9 +569,12 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplates = {
 }
 
 /** Classifies only the project type, conservatively using explicit source wording. */
-export function detectProjectType(originalRequest: string): ProjectType {
+export function detectProjectType(
+  originalRequest: string,
+  precomputedCandidates?: readonly ExtractionCandidate[],
+): ProjectType {
   const normalized = originalRequest.toLocaleLowerCase('en-US')
-  const candidates = extractCandidates(originalRequest)
+  const candidates = precomputedCandidates ?? extractCandidates(originalRequest)
   const mobile = /\bmobile\s+(?:app|application)\b|\b(?:ios|android)\s+app\b/iu.test(originalRequest) ||
     candidates.some((candidate) => candidate.category === 'deliverable' && /\bmobile\s+app/iu.test(candidate.statement))
   const webApplication = /\bweb\s+(?:app|application)\b|\bdashboard\b/iu.test(normalized) ||
@@ -463,6 +590,12 @@ export function detectProjectType(originalRequest: string): ProjectType {
   return 'unknown'
 }
 
+export interface EvaluateChecklistOptions {
+  domainProfile?: DomainProfile
+  budgetExpressions?: readonly BudgetExpression[]
+  segments?: readonly RequestSegment[]
+}
+
 /** Evaluates the selected project checklist without creating Requirement objects. */
 export function evaluateChecklistDecisions(
   originalRequest: string,
@@ -471,15 +604,22 @@ export function evaluateChecklistDecisions(
   vaguePhrases: readonly VagueTermDetection[],
   contradictions: readonly PotentialContradiction[],
   templates: ChecklistTemplates = DEFAULT_CHECKLIST_TEMPLATES,
+  options: EvaluateChecklistOptions = {},
 ): ChecklistDecision[] {
-  const selectedTemplates = templates[projectType] ?? []
+  const segments = options.segments ?? segmentRequest(originalRequest)
+  const budgets = options.budgetExpressions ?? extractBudgetExpressions(originalRequest, segments)
+  const baseTemplates = templates[projectType] ?? []
+  const domainTemplates = options.domainProfile && options.domainProfile !== 'general'
+    ? DOMAIN_CHECKLIST_TEMPLATES[options.domainProfile]
+    : []
+  const selectedTemplates = [...baseTemplates, ...domainTemplates]
   const decisions: ChecklistDecision[] = []
   const seenKeys = new Set<string>()
 
   for (const template of selectedTemplates) {
     if (seenKeys.has(template.key)) continue
-    if (template.applicablePatterns && !findPatternEvidence(originalRequest, template.applicablePatterns).length) continue
-    if (template.notApplicablePatterns && findPatternEvidence(originalRequest, template.notApplicablePatterns).length > 0) continue
+    if (template.applicablePatterns && !findPatternEvidence(originalRequest, template.applicablePatterns, segments).length) continue
+    if (template.notApplicablePatterns && findPatternEvidence(originalRequest, template.notApplicablePatterns, segments).length > 0) continue
     seenKeys.add(template.key)
     const decision = evaluateDecision(
       template,
@@ -487,6 +627,8 @@ export function evaluateChecklistDecisions(
       candidates,
       vaguePhrases,
       contradictions,
+      budgets,
+      segments,
     )
     decisions.push(decision)
   }
@@ -500,6 +642,8 @@ function evaluateDecision(
   candidates: readonly ExtractionCandidate[],
   vaguePhrases: readonly VagueTermDetection[],
   contradictions: readonly PotentialContradiction[],
+  budgets: readonly BudgetExpression[],
+  segments: readonly RequestSegment[],
 ): ChecklistDecision {
   const conflicts = contradictions
     .filter((conflict) => template.contradictionCategories?.includes(conflict.category))
@@ -521,8 +665,24 @@ function evaluateDecision(
     )
     .map((detection) => detection.evidence)
     .filter((item) => validateEvidence(item, originalRequest).valid)
-  const mentionEvidence = findPatternEvidence(originalRequest, template.mentionPatterns)
-  const clearEvidence = findPatternEvidence(originalRequest, template.clearPatterns)
+  const mentionEvidence = findPatternEvidence(originalRequest, template.mentionPatterns, segments)
+  const clearEvidence = findPatternEvidence(originalRequest, template.clearPatterns, segments)
+  const explicitBudgetEvidence = template.key === 'budget'
+    ? budgets
+        .filter((expr) => expr.currencySource === 'explicit' && expr.validity === 'valid' && expr.scope === 'project-budget')
+        .map((expr) => expr.evidence)
+        .filter((item) => validateEvidence(item, originalRequest).valid)
+    : []
+  const unclearBudgetEvidence = template.key === 'budget'
+    ? budgets
+        .filter((expr) =>
+          expr.validity !== 'valid' ||
+          expr.currencySource === 'context-hint' ||
+          expr.scope === 'unclear',
+        )
+        .map((expr) => expr.evidence)
+        .filter((item) => validateEvidence(item, originalRequest).valid)
+    : []
   const candidateEvidence = candidates
     .filter((candidate) => template.candidateCategories?.includes(candidate.category))
     .filter((candidate) => matchesKeywords(candidate.statement, template.candidateKeywords))
@@ -552,7 +712,18 @@ function evaluateDecision(
     }
   }
 
-  const addressedEvidenceTuple = asNonEmptyEvidence(uniqueEvidence([...clearEvidence, ...candidateEvidence]))
+  // On budget decisions, avoid confirming via broad clearPatterns if a parsed
+  // budget expression in the request was negative, zero, or ambiguous-range.
+  const hasInvalidBudget = template.key === 'budget' && budgets.some((expr) =>
+    expr.scope === 'project-budget' && expr.validity !== 'valid',
+  )
+  const addressedEvidenceTuple = hasInvalidBudget
+    ? undefined
+    : asNonEmptyEvidence(uniqueEvidence([
+        ...(template.key === 'budget' ? [] : clearEvidence),
+        ...explicitBudgetEvidence,
+        ...candidateEvidence,
+      ]))
   if (addressedEvidenceTuple) {
     return {
       key: template.key,
@@ -560,6 +731,19 @@ function evaluateDecision(
       status: 'addressed-clearly',
       evidence: addressedEvidenceTuple,
       explanation: 'Explicit source wording addresses this decision.',
+    }
+  }
+
+  const unclearBudgetTuple = asNonEmptyEvidence(uniqueEvidence(unclearBudgetEvidence))
+  if (unclearBudgetTuple) {
+    return {
+      key: template.key,
+      label: template.label,
+      status: 'mentioned-but-unclear',
+      evidence: unclearBudgetTuple,
+      explanation: hasInvalidBudget
+        ? 'The budget wording is invalid, zero, negative, or ambiguous. Confirm a valid positive project budget.'
+        : 'A numeric budget is present, but currency or scope needs confirmation.',
     }
   }
 
@@ -597,9 +781,10 @@ function asEvidencePair(evidence: readonly Evidence[]): [Evidence, Evidence, ...
 function findPatternEvidence(
   originalRequest: string,
   patterns: readonly RegExp[] | undefined,
+  precomputedSegments?: readonly RequestSegment[],
 ): Evidence[] {
   if (!patterns) return []
-  const segments = segmentRequest(originalRequest)
+  const segments = precomputedSegments ?? segmentRequest(originalRequest)
   const evidence: Evidence[] = []
 
   for (const pattern of patterns) {

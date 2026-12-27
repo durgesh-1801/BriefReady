@@ -1,5 +1,5 @@
 import { analyzeRequest } from '../engine/analyzeRequest.ts'
-import type { AnalysisResult } from '../engine/types.ts'
+import type { AnalysisContext, AnalysisResult } from '../engine/types.ts'
 
 export const MAX_REQUEST_LENGTH = 20_000
 
@@ -26,7 +26,7 @@ export type AnalysisExecutionResult =
   | { status: 'busy' }
   | { status: 'error'; message: string }
 
-export type AnalysisFunction = (originalRequest: string) => AnalysisResult
+export type AnalysisFunction = (originalRequest: string, context?: AnalysisContext) => AnalysisResult
 
 /** UI workflow adapter. It passes the original string through to the pure engine unchanged. */
 export class AnalysisRunner {
@@ -41,7 +41,7 @@ export class AnalysisRunner {
     return this.running
   }
 
-  async run(originalRequest: string): Promise<AnalysisExecutionResult> {
+  async run(originalRequest: string, context?: AnalysisContext): Promise<AnalysisExecutionResult> {
     if (this.running) return { status: 'busy' }
 
     const validation = validateClientRequest(originalRequest)
@@ -50,7 +50,7 @@ export class AnalysisRunner {
     this.running = true
     try {
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
-      return { status: 'success', result: this.analyzer(originalRequest) }
+      return { status: 'success', result: this.analyzer(originalRequest, context) }
     } catch {
       return {
         status: 'error',

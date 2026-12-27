@@ -50,6 +50,8 @@ spacing:
 
 # Design System: BriefReady
 
+> **Round 3 note:** Keep the existing visual identity established by the dark-mode workspace in `src/styles/index.css` (`#0E0E10` canvas, `#141417` surfaces, `#ECECEF` ink, restrained Confirmed/Unclear/Missing accents). New Round 3 views (`/projects`, `/share/:token`, invalid routes, configuration notices) reuse existing surface, border, typography, and status components without introducing a competing theme.
+
 ## Overview
 
 This is a scan of the incumbent BriefReady interface. The visual language is built from a warm light canvas, near-white work surfaces, dark slate text, restrained navy actions, thin neutral borders, and separate status colors. Layout and hierarchy rely on spacing, typography, borders, and tonal surfaces rather than imagery or prominent elevation.

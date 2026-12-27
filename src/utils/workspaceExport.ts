@@ -2,6 +2,7 @@ import type { AnalysisResult, Evidence } from '../engine/types.ts'
 import { validateEvidence } from '../engine/evidenceValidator.ts'
 import type { EditableBriefDocument } from './briefDocument.ts'
 import type { DeliverablesChecklist } from './deliverablesChecklist.ts'
+import { formatReadableTimestamp } from './formatTimestamp.ts'
 import { QUESTION_PRIORITY_ORDER, type QuestionWorkspace } from './questionWorkspace.ts'
 
 export interface WorkspaceExportInput {
@@ -58,12 +59,19 @@ export function formatChecklistMarkdown(checklist: DeliverablesChecklist, origin
 export function formatQuestionsMarkdown(input: WorkspaceExportInput): string {
   const lines = ['# Client questions']
   const decisionLabels = new Map(input.result.checklistDecisions.map((decision) => [decision.key, decision.label]))
+  const clarificationByQuestionId = new Map(
+    input.result.clarifications.map((entry) => [entry.questionId, entry]),
+  )
   for (const priority of QUESTION_PRIORITY_ORDER) {
     const questions = input.questions.items.filter((question) => question.priority === priority)
     if (questions.length === 0) continue
     const label = priority === 'nice-to-have' ? 'Nice to have' : priority[0]?.toUpperCase() + priority.slice(1)
     lines.push(`## ${label}`)
     for (const question of questions) {
+      const normalizedQuestionId = question.origin === 'engine'
+        ? question.id.replace(/^engine-/u, '')
+        : question.id
+      const clarification = clarificationByQuestionId.get(normalizedQuestionId)
       lines.push(`- [${question.resolved ? 'x' : ' '}] ${question.wording}`)
       lines.push(`  - ${question.origin === 'engine' ? 'Generated question' : 'User-authored question'}`)
       const decision = question.relatedDecisionId
@@ -77,22 +85,51 @@ export function formatQuestionsMarkdown(input: WorkspaceExportInput): string {
       } else {
         lines.push('  - No source evidence reference is available.')
       }
+      if (clarification) {
+        lines.push(`  - Client clarification (separate provenance — NOT an original request quote): ${clarification.answer}`)
+        lines.push(`  - Recorded by: ${clarification.author} (${formatReadableTimestamp(clarification.timestamp)})`)
+      }
     }
   }
   return lines.join('\n')
 }
 
 export function formatAllWorkspaceMarkdown(input: WorkspaceExportInput): string {
-  return [
+  const sections = [
     `# BriefReady workspace — ${input.brief.title}`,
-    `Project type: ${input.result.projectType.replaceAll('-', ' ')}`,
-    `Readiness: ${input.result.readiness.percentage}% (${input.result.readiness.addressedDecisions} of ${input.result.readiness.applicableDecisions} applicable decisions addressed clearly)`,
+    `Project type: ${input.result.projectType.replaceAll('-', ' ')}${input.result.detectedProjectType !== input.result.projectType ? ` (overridden; auto-detected: ${input.result.detectedProjectType.replaceAll('-', ' ')})` : ''}`,
+    `Initial request readiness: ${input.result.readiness.percentage}% (${input.result.readiness.addressedDecisions} of ${input.result.readiness.applicableDecisions} applicable decisions addressed clearly)`,
+  ]
+  if (input.result.clarifications.length > 0) {
+    sections.push(
+      `Readiness after clarifications: ${input.result.clarificationReadiness.percentage}% (${input.result.clarificationReadiness.addressedDecisions} of ${input.result.clarificationReadiness.applicableDecisions} addressed or clarified — separate from original request quotes)`,
+    )
+  }
+  if (input.result.contextWarnings.length > 0) {
+    sections.push(
+      ['## Context warnings (review required)', ...input.result.contextWarnings.map((w) => `- ${w}`)].join('\n'),
+    )
+  }
+  sections.push(
     formatProjectBriefMarkdown(input.brief, input.result.originalRequest),
     formatChecklistMarkdown(input.checklist, input.result.originalRequest),
     formatQuestionsMarkdown(input),
+  )
+  if (input.result.impliedDependencies.length > 0) {
+    sections.push(
+      [
+        '## Implied dependencies (review aid — not stated in original request)',
+        ...input.result.impliedDependencies.map((dep) =>
+          `- **${dep.dependency}** — triggered by confirmed term “${dep.triggerLabel}”. ${dep.reason}`,
+        ),
+      ].join('\n'),
+    )
+  }
+  sections.push(
     '## Original client request',
     fenceSource(input.result.originalRequest),
-  ].join('\n\n')
+  )
+  return sections.join('\n\n')
 }
 
 export function safeMarkdownFilename(title: string): string {

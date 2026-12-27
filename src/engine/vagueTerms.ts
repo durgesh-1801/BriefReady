@@ -1,5 +1,5 @@
 import { validateEvidence } from './evidenceValidator.ts'
-import { segmentRequest } from './segmenter.ts'
+import { segmentRequest, type RequestSegment } from './segmenter.ts'
 import type { Evidence } from './types.ts'
 
 export type VagueTermCategory =
@@ -47,7 +47,7 @@ export const VAGUE_TERM_LEXICONS: Readonly<Record<VagueTermCategory, readonly Va
     reason: 'The quantity or size is relative and does not specify a checkable amount or threshold.',
   }],
   'relative-time': [{
-    pattern: /\b(?:ASAP|as soon as possible|soon|quickly|urgently|before Diwali)\b/giu,
+    pattern: /\b(?:ASAP|as soon as possible|as quickly as possible|very soon|soon|quickly|urgently|tight deadline|end of (?:the )?(?:month|week|quarter|year)|next (?:week|month|quarter)|before Diwali)\b/giu,
     reason: 'The timing does not state a specific date, duration, or measurable response target.',
   }],
   'quality-expectation': [{
@@ -73,10 +73,13 @@ export const VAGUE_TERM_LEXICONS: Readonly<Record<VagueTermCategory, readonly Va
 const PRODUCT_CONTEXT = '(?:website|site|app|application|dashboard|page|platform|api|system|product|service|load|response|performance|interface|search|checkout|login|account|infrastructure|design|layout|brand|style|appearance|visuals?|content)'
 
 /** Finds context-supported vague phrases without assigning requirement classes. */
-export function detectVagueTerms(originalRequest: string): VagueTermDetection[] {
+export function detectVagueTerms(
+  originalRequest: string,
+  precomputedSegments?: readonly RequestSegment[],
+): VagueTermDetection[] {
   const detections: VagueTermDetection[] = []
 
-  for (const segment of segmentRequest(originalRequest)) {
+  for (const segment of precomputedSegments ?? segmentRequest(originalRequest)) {
     const segmentContext = segment.text
     for (const category of VAGUE_TERM_CATEGORIES) {
       for (const entry of VAGUE_TERM_LEXICONS[category]) {

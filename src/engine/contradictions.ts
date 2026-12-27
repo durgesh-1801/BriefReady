@@ -1,9 +1,11 @@
-import { extractCandidates } from './extractors.ts'
-import { segmentRequest } from './segmenter.ts'
+import { extractBudgetExpressions, type BudgetExpression } from './budget.ts'
+import { areNormalizedDatesEqual, normalizeDateExpression } from './dateNormalization.ts'
+import { extractCandidates, type ExtractionCandidate } from './extractors.ts'
+import { segmentRequest, type RequestSegment } from './segmenter.ts'
 import { validateEvidence } from './evidenceValidator.ts'
 import type { Evidence } from './types.ts'
 
-export type ContradictionCategory = 'deadline' | 'quantity' | 'platform' | 'feature'
+export type ContradictionCategory = 'deadline' | 'quantity' | 'platform' | 'feature' | 'budget'
 
 export interface ContradictionStatement {
   statement: string
@@ -43,9 +45,15 @@ const EXCLUSIVE_WEB_PLATFORMS = new Set(['wordpress', 'shopify', 'webflow', 'wix
 const FEATURE_TERMS = ['contact form', 'authentication', 'search', 'payment integration', 'payments', 'notifications'] as const
 
 /** Returns potential conflicts only; no pair is resolved or classified automatically. */
-export function detectPotentialContradictions(originalRequest: string): PotentialContradiction[] {
-  const segments = segmentRequest(originalRequest)
-  const candidates = extractCandidates(originalRequest)
+export function detectPotentialContradictions(
+  originalRequest: string,
+  precomputedSegments?: readonly RequestSegment[],
+  precomputedCandidates?: readonly ExtractionCandidate[],
+  precomputedBudgets?: readonly BudgetExpression[],
+): PotentialContradiction[] {
+  const segments = precomputedSegments ?? segmentRequest(originalRequest)
+  const candidates = precomputedCandidates ?? extractCandidates(originalRequest, segments)
+  const budgets = precomputedBudgets ?? extractBudgetExpressions(originalRequest, segments)
   const segmentById = new Map(segments.map((segment) => [segment.id, segment]))
   const pending: PendingContradiction[] = []
 
@@ -53,6 +61,7 @@ export function detectPotentialContradictions(originalRequest: string): Potentia
   detectQuantityConflicts(candidates, segmentById, originalRequest, pending)
   detectPlatformConflicts(candidates, segmentById, originalRequest, pending)
   detectFeatureConflicts(segments, candidates, originalRequest, pending)
+  detectBudgetConflicts(budgets, segmentById, originalRequest, pending)
 
   pending.sort((left, right) =>
     left.first.evidence.start - right.first.evidence.start ||
@@ -72,18 +81,20 @@ export function detectPotentialContradictions(originalRequest: string): Potentia
 }
 
 function detectDeadlineConflicts(
-  candidates: ReturnType<typeof extractCandidates>,
-  segmentById: ReadonlyMap<string, ReturnType<typeof segmentRequest>[number]>,
+  candidates: readonly ExtractionCandidate[],
+  segmentById: ReadonlyMap<string, RequestSegment>,
   originalRequest: string,
   output: PendingContradiction[],
 ): void {
   const deadlines = candidates.flatMap((candidate) => {
-    if (candidate.category !== 'timeline' || !isExplicitCalendarDate(candidate.statement)) return []
+    if (candidate.category !== 'timeline') return []
+    const normalizedDate = normalizeDateExpression(candidate.statement)
+    if (!normalizedDate || normalizedDate.kind === 'ambiguous-slash') return []
     const segment = segmentById.get(candidate.segmentId)
     const event = segment ? deadlineEvent(segment.text) : undefined
     const operator = deadlineOperator(candidate.statement) ?? (event ? 'specified-date' : undefined)
     return segment && event && operator
-      ? [{ candidate, segment, event, operator, date: calendarDateValue(candidate.statement) }]
+      ? [{ candidate, segment, event, operator, normalizedDate }]
       : []
   })
 
@@ -92,13 +103,64 @@ function detectDeadlineConflicts(
       const first = deadlines[firstIndex]
       const second = deadlines[secondIndex]
       if (!first || !second || first.segment.id === second.segment.id) continue
-      if (first.event !== second.event || first.operator !== second.operator || first.date === second.date) continue
+      if (first.event !== second.event) continue
+      const equal = areNormalizedDatesEqual(first.normalizedDate, second.normalizedDate)
+      if (equal !== false) continue
+      const operatorNote = first.operator === second.operator
+        ? `using “${first.operator}”`
+        : `(“${first.operator}” vs “${second.operator}”)`
       const pair = makePair(
         'deadline',
         first.segment,
         second.segment,
         originalRequest,
-        `Both statements set a ${first.event.replaceAll('-', ' ')} using “${first.operator}”, but name different dates. Their relationship needs human review.`,
+        `Both statements set a ${first.event.replaceAll('-', ' ')} ${operatorNote}, but normalize to different dates (${first.normalizedDate.isoKey} vs ${second.normalizedDate.isoKey}). Their relationship needs human review.`,
+      )
+      if (pair) output.push(pair)
+    }
+  }
+}
+
+function detectBudgetConflicts(
+  budgets: readonly BudgetExpression[],
+  segmentById: ReadonlyMap<string, RequestSegment>,
+  originalRequest: string,
+  output: PendingContradiction[],
+): void {
+  // Compare ONLY valid project-level budgets — never line-item costs or historical spend.
+  const projectBudgets = budgets.flatMap((budget) => {
+    if (budget.validity !== 'valid' || budget.scope !== 'project-budget') return []
+    const segment = segmentById.get(budget.evidence.sourceReference)
+    return segment ? [{ budget, segment }] : []
+  })
+
+  for (let firstIndex = 0; firstIndex < projectBudgets.length; firstIndex += 1) {
+    for (let secondIndex = firstIndex + 1; secondIndex < projectBudgets.length; secondIndex += 1) {
+      const first = projectBudgets[firstIndex]
+      const second = projectBudgets[secondIndex]
+      if (!first || !second || first.segment.id === second.segment.id) continue
+      if (first.budget.currency !== second.budget.currency) {
+        const pair = makePair(
+          'budget',
+          first.segment,
+          second.segment,
+          originalRequest,
+          `Two project budget statements use different currencies (${first.budget.currency} “${first.budget.raw}” vs ${second.budget.currency} “${second.budget.raw}”). Direct comparison is not possible without a confirmed exchange rate; human review is required.`,
+        )
+        if (pair) output.push(pair)
+        continue
+      }
+      // Non-overlapping numeric ranges indicate a potential budget contradiction.
+      const rangesOverlap =
+        first.budget.minAmount <= second.budget.maxAmount &&
+        second.budget.minAmount <= first.budget.maxAmount
+      if (rangesOverlap) continue
+      const pair = makePair(
+        'budget',
+        first.segment,
+        second.segment,
+        originalRequest,
+        `Two statements specify non-overlapping ${first.budget.currency} project budgets (“${first.budget.raw}” vs “${second.budget.raw}”). Human review is required to confirm which budget applies.`,
       )
       if (pair) output.push(pair)
     }
@@ -106,8 +168,8 @@ function detectDeadlineConflicts(
 }
 
 function detectQuantityConflicts(
-  candidates: ReturnType<typeof extractCandidates>,
-  segmentById: ReadonlyMap<string, ReturnType<typeof segmentRequest>[number]>,
+  candidates: readonly ExtractionCandidate[],
+  segmentById: ReadonlyMap<string, RequestSegment>,
   originalRequest: string,
   output: PendingContradiction[],
 ): void {
@@ -138,8 +200,8 @@ function detectQuantityConflicts(
 }
 
 function detectPlatformConflicts(
-  candidates: ReturnType<typeof extractCandidates>,
-  segmentById: ReadonlyMap<string, ReturnType<typeof segmentRequest>[number]>,
+  candidates: readonly ExtractionCandidate[],
+  segmentById: ReadonlyMap<string, RequestSegment>,
   originalRequest: string,
   output: PendingContradiction[],
 ): void {
@@ -173,8 +235,8 @@ function detectPlatformConflicts(
 }
 
 function detectFeatureConflicts(
-  segments: ReturnType<typeof segmentRequest>,
-  candidates: ReturnType<typeof extractCandidates>,
+  segments: readonly RequestSegment[],
+  candidates: readonly ExtractionCandidate[],
   originalRequest: string,
   output: PendingContradiction[],
 ): void {
@@ -255,14 +317,6 @@ function deadlineEvent(statement: string): string | undefined {
 
 function deadlineOperator(statement: string): string | undefined {
   return statement.match(/^(due by|no later than|before|by|on)\b/iu)?.[1]?.toLowerCase()
-}
-
-function isExplicitCalendarDate(statement: string): boolean {
-  return /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}\s+\p{L}+|\p{L}+\s+\d{1,2}|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Q[1-4]\s+\d{4})\b/iu.test(statement)
-}
-
-function calendarDateValue(statement: string): string {
-  return statement.replace(/^(?:due by|no later than|before|by|on)\s+/iu, '').trim().toLowerCase()
 }
 
 function parseQuantity(statement: string): { amount: number; unit: string } | undefined {

@@ -1,15 +1,21 @@
+import { extractBudgetExpressions } from './budget.ts'
 import { evaluateChecklistDecisions, detectProjectType } from './checklists.ts'
 import { detectPotentialContradictions } from './contradictions.ts'
+import { normalizeDateExpression } from './dateNormalization.ts'
 import { validateEvidence, validateRequirementEvidence } from './evidenceValidator.ts'
 import { extractCandidates } from './extractors.ts'
 import { generateClientQuestions } from './questionGenerator.ts'
 import { segmentRequest } from './segmenter.ts'
 import { detectVagueTerms } from './vagueTerms.ts'
 import type {
+  AnalysisContext,
   AnalysisResult,
   AnalysisValidationIssue,
+  ClarificationReadinessInformation,
+  ClientClarification,
   EvidencedRequirement,
   Evidence,
+  ImpliedDependency,
   MissingRequirement,
   Requirement,
 } from './types.ts'
@@ -18,19 +24,65 @@ import type { ExtractionCandidate } from './extractors.ts'
 import type { VagueTermDetection } from './vagueTerms.ts'
 
 /** Runs the deterministic, evidence-first BriefReady analysis pipeline. */
-export function analyzeRequest(originalRequest: string): AnalysisResult {
+export function analyzeRequest(
+  originalRequest: string,
+  context: AnalysisContext = {},
+): AnalysisResult {
   const segments = segmentRequest(originalRequest)
-  const candidates = extractCandidates(originalRequest)
-  const vaguePhrases = detectVagueTerms(originalRequest)
-  const contradictions = detectPotentialContradictions(originalRequest)
-  const projectType = detectProjectType(originalRequest)
+  const candidates = extractCandidates(originalRequest, segments)
+  const vaguePhrases = detectVagueTerms(originalRequest, segments)
+  const budgetExpressions = extractBudgetExpressions(originalRequest, segments, context.currencyHint)
+  const contradictions = detectPotentialContradictions(
+    originalRequest,
+    segments,
+    candidates,
+    budgetExpressions,
+  )
+  const detectedProjectType = detectProjectType(originalRequest, candidates)
+  const projectType = context.projectTypeOverride ?? detectedProjectType
   const checklistDecisions = evaluateChecklistDecisions(
     originalRequest,
     projectType,
     candidates,
     vaguePhrases,
     contradictions,
+    undefined,
+    {
+      domainProfile: context.domainProfile,
+      budgetExpressions,
+      segments,
+    },
   )
+
+  const contextWarnings: string[] = []
+  for (const expr of budgetExpressions) {
+    if (expr.validity === 'invalid-negative') {
+      contextWarnings.push(
+        `Budget wording “${expr.raw}” is negative and cannot be confirmed as a project budget.`,
+      )
+    } else if (expr.validity === 'invalid-zero') {
+      contextWarnings.push(
+        `Budget wording “${expr.raw}” is zero and cannot be confirmed as a project budget.`,
+      )
+    } else if (expr.validity === 'ambiguous-range') {
+      contextWarnings.push(
+        `Budget wording “${expr.raw}” contains adjacent numbers without a range separator. Confirm the intended amount or range.`,
+      )
+    } else if (expr.currencySource === 'context-hint') {
+      contextWarnings.push(
+        `Budget amount “${expr.raw}” has no currency stated in the original request; interpreted with the ${expr.currency} context hint for review only.`,
+      )
+    }
+  }
+  for (const candidate of candidates) {
+    if (candidate.category !== 'timeline') continue
+    const normalized = normalizeDateExpression(candidate.statement)
+    if (normalized?.kind === 'ambiguous-slash') {
+      contextWarnings.push(
+        `Date “${normalized.isoKey}” is ambiguous (could mean ${normalized.candidates[0]} or ${normalized.candidates[1]}). Confirm day/month ordering.`,
+      )
+    }
+  }
 
   const validationIssues: AnalysisValidationIssue[] = []
   const confirmedRequirements: EvidencedRequirement[] = []
@@ -204,6 +256,8 @@ export function analyzeRequest(originalRequest: string): AnalysisResult {
     ...unclearRequirements,
     ...missingDecisions,
   ]
+  const impliedDependencies = detectImpliedDependencies(confirmedRequirements)
+  const normalizedClarifications = normalizeClarifications(context.clarifications ?? [], questions)
   const addressedDecisions = checklistDecisions.filter((decision) => decision.status === 'addressed-clearly').length
   const applicableDecisions = checklistDecisions.length
   const readiness = {
@@ -213,20 +267,33 @@ export function analyzeRequest(originalRequest: string): AnalysisResult {
       ? 0
       : Math.round((addressedDecisions / applicableDecisions) * 100),
   }
+  const clarificationReadiness = computeClarificationReadiness(checklistDecisions, normalizedClarifications)
 
   return {
     originalRequest,
     projectType,
+    detectedProjectType,
+    analysisContext: {
+      ...(context.projectTypeOverride ? { projectTypeOverride: context.projectTypeOverride } : {}),
+      ...(context.domainProfile ? { domainProfile: context.domainProfile } : {}),
+      ...(context.currencyHint ? { currencyHint: context.currencyHint } : {}),
+      ...(normalizedClarifications.length > 0 ? { clarifications: normalizedClarifications } : {}),
+    },
     segments,
     candidates,
+    budgetExpressions,
     checklistDecisions,
     confirmedRequirements,
     unclearRequirements,
     missingDecisions,
     requirements,
     contradictions,
+    impliedDependencies,
     questions,
+    clarifications: normalizedClarifications,
     readiness,
+    clarificationReadiness,
+    contextWarnings,
     validationIssues,
     brief: {
       title: 'Project brief',
@@ -238,6 +305,141 @@ export function analyzeRequest(originalRequest: string): AnalysisResult {
       })),
     },
   }
+}
+
+export const MAX_CLARIFICATION_ANSWER_LENGTH = 2_000
+export const MAX_CLARIFICATION_AUTHOR_LENGTH = 100
+
+const ISO_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/u
+
+export function isValidClarificationTimestamp(value: unknown): value is string {
+  return typeof value === 'string' && ISO_TIMESTAMP_PATTERN.test(value.trim()) && Number.isFinite(Date.parse(value.trim()))
+}
+
+export function normalizeClarifications(
+  clarifications: readonly ClientClarification[],
+  questions: readonly Pick<AnalysisResult['questions'][number], 'id' | 'relatedDecisionId'>[],
+): ClientClarification[] {
+  if (!Array.isArray(clarifications)) return []
+  const decisionByQuestionId = new Map(questions.map((question) => [question.id, question.relatedDecisionId]))
+  const deduped = new Map<string, ClientClarification>()
+
+  for (const entry of clarifications) {
+    if (typeof entry !== 'object' || entry === null) continue
+    if (typeof entry.questionId !== 'string' || typeof entry.answer !== 'string') continue
+    if (typeof entry.author !== 'string' || typeof entry.timestamp !== 'string') continue
+
+    const questionId = entry.questionId.trim()
+    const answer = entry.answer.trim().slice(0, MAX_CLARIFICATION_ANSWER_LENGTH)
+    const timestamp = entry.timestamp.trim()
+    if (!questionId || !answer || !isValidClarificationTimestamp(timestamp)) continue
+
+    const author = (entry.author.trim() || 'Client').slice(0, MAX_CLARIFICATION_AUTHOR_LENGTH)
+    const relatedDecisionId =
+      typeof entry.relatedDecisionId === 'string' && entry.relatedDecisionId.trim().length > 0
+        ? entry.relatedDecisionId.trim()
+        : decisionByQuestionId.get(questionId)
+
+    // Deduplicate by questionId (last write wins), keeping separate provenance.
+    if (deduped.has(questionId)) deduped.delete(questionId)
+    deduped.set(questionId, {
+      questionId,
+      answer,
+      author,
+      timestamp,
+      ...(relatedDecisionId ? { relatedDecisionId } : {}),
+    })
+  }
+
+  return Array.from(deduped.values())
+}
+
+export function computeClarificationReadiness(
+  checklistDecisions: readonly ChecklistDecision[],
+  clarifications: readonly ClientClarification[],
+): ClarificationReadinessInformation {
+  const applicableDecisions = checklistDecisions.length
+  const initiallyAddressed = new Set(
+    checklistDecisions.filter((decision) => decision.status === 'addressed-clearly').map((decision) => decision.key),
+  )
+  const clarifiedDecisionKeys = Array.from(new Set(
+    clarifications
+      .filter((entry) => entry.answer.trim().length > 0 && entry.relatedDecisionId)
+      .map((entry) => entry.relatedDecisionId as string)
+      .filter((key) =>
+        checklistDecisions.some((decision) => decision.key === key) &&
+        !initiallyAddressed.has(key),
+      ),
+  ))
+  const addressedDecisions = initiallyAddressed.size + clarifiedDecisionKeys.length
+  return {
+    addressedDecisions,
+    applicableDecisions,
+    percentage: applicableDecisions === 0
+      ? 0
+      : Math.round((addressedDecisions / applicableDecisions) * 100),
+    clarifiedDecisionKeys,
+  }
+}
+
+const IMPLIED_DEPENDENCY_RULES: ReadonlyArray<{
+  id: string
+  pattern: RegExp
+  dependency: string
+  reason: string
+}> = [
+  {
+    id: 'payment-ops',
+    pattern: /\b(?:razorpay|upi|stripe|payments?|checkout)\b/iu,
+    dependency: 'Merchant account, webhooks, refund flow, and payment compliance',
+    reason: 'Accepting online payments requires account keys, failure/webhook handling, and refund rules not yet confirmed in the request.',
+  },
+  {
+    id: 'auth-security',
+    pattern: /\b(?:user authentication|authentication|login(?:\/sign[- ]?up)?)\b/iu,
+    dependency: 'Password reset, session expiry, and role/permission matrix',
+    reason: 'User login flows require recovery, security controls, and access-level decisions.',
+  },
+  {
+    id: 'form-delivery',
+    pattern: /\b(?:registration forms?|contact forms?|booking systems?)\b/iu,
+    dependency: 'Notification routing, confirmation emails, and spam protection',
+    reason: 'Public submission forms need a destination inbox/store, confirmation message, and anti-spam protection.',
+  },
+  {
+    id: 'upload-safety',
+    pattern: /\b(?:file uploads?)\b/iu,
+    dependency: 'Allowed file types, size caps, storage quota, and security scanning',
+    reason: 'Accepting files requires explicit storage and validation constraints.',
+  },
+  {
+    id: 'hosting-access',
+    pattern: /\b(?:vercel|netlify|cloudflare|aws|azure|google cloud|supabase|firebase)\b/iu,
+    dependency: 'Account ownership, DNS access, billing tier, and environment secrets',
+    reason: 'Deploying to managed infrastructure requires clear account ownership and credentials.',
+  },
+]
+
+function detectImpliedDependencies(confirmedRequirements: readonly EvidencedRequirement[]): ImpliedDependency[] {
+  const results: ImpliedDependency[] = []
+  const seen = new Set<string>()
+  for (const requirement of confirmedRequirements) {
+    for (const rule of IMPLIED_DEPENDENCY_RULES) {
+      if (seen.has(rule.id)) continue
+      if (rule.pattern.test(requirement.description)) {
+        seen.add(rule.id)
+        results.push({
+          id: `implied-${rule.id}`,
+          triggerLabel: requirement.description,
+          dependency: rule.dependency,
+          reason: rule.reason,
+          sourceEvidence: requirement.evidence[0],
+          reviewAidOnly: true,
+        })
+      }
+    }
+  }
+  return results
 }
 
 function validateCandidate(

@@ -101,6 +101,41 @@ const QUESTION_TEXT: Readonly<Record<string, string>> = {
   'integrations-dependencies': 'Which integrations or dependencies are required?',
   'acceptance-criteria': 'What criteria will define completion and acceptance?',
   platform: 'Which platform or technology should the project use?',
+  'payment-gateway-methods': 'Which payment gateway and payment methods should be supported?',
+  'catalog-inventory': 'How many products, variants, and inventory tracking rules are required?',
+  'shipping-tax': 'What shipping providers, delivery zones, and tax/GST rules apply?',
+  'order-returns-policy': 'What cancellation, refund, and return policy should apply?',
+  'auth-tenancy': 'Which authentication method and tenant/workspace isolation model are required?',
+  'billing-plans': 'Which subscription tiers, free trials, and billing intervals should be supported?',
+  'onboarding-roles': 'What onboarding flow and role-based permissions should team members have?',
+  'sla-uptime': 'What uptime target, backup cadence, and support expectations apply?',
+  'project-showcase-structure': 'How should portfolio projects, galleries, or case studies be organized?',
+  'media-assets': 'Who will supply high-resolution media assets, and what formats are required?',
+  'contact-inquiry': 'How should prospective clients reach out or book a consultation?',
+  'cms-updates': 'Do you need a CMS or self-serve workflow to update portfolio items?',
+  'event-date-venue': 'What are the confirmed event date, timezone, and venue or streaming details?',
+  'registration-ticketing': 'Should attendees register for free or purchase paid tickets/passes?',
+  'capacity-rsvp': 'What is the maximum attendee capacity, and is a waitlist required?',
+  'schedule-speakers': 'What agenda, session tracks, or speaker profiles should be displayed?',
+}
+
+const DEFAULT_DOMAIN_QUESTION_PRIORITIES: Readonly<Record<string, QuestionPriority>> = {
+  'payment-gateway-methods': 'must',
+  'catalog-inventory': 'must',
+  'shipping-tax': 'must',
+  'order-returns-policy': 'should',
+  'auth-tenancy': 'must',
+  'billing-plans': 'must',
+  'onboarding-roles': 'should',
+  'sla-uptime': 'should',
+  'project-showcase-structure': 'should',
+  'media-assets': 'must',
+  'contact-inquiry': 'should',
+  'cms-updates': 'should',
+  'event-date-venue': 'must',
+  'registration-ticketing': 'must',
+  'capacity-rsvp': 'must',
+  'schedule-speakers': 'should',
 }
 
 /** Generates editable questions only for checklist decisions that remain unresolved. */
@@ -136,7 +171,8 @@ export function generateClientQuestions(
       id: `question-${questions.length + 1}`,
       question,
       priority: priorityConfig[projectType]?.[decision.key] ??
-        DEFAULT_QUESTION_PRIORITIES[projectType]?.[decision.key] ?? 'should',
+        DEFAULT_QUESTION_PRIORITIES[projectType]?.[decision.key] ??
+        DEFAULT_DOMAIN_QUESTION_PRIORITIES[decision.key] ?? 'should',
       relatedDecisionId: decision.key,
       reason: reasonForQuestion(decision, contradiction, vaguePhrase),
       evidenceReferences,
@@ -165,6 +201,9 @@ function buildQuestion(
     }
     if (contradiction?.category === 'feature') {
       return `How should the conflicting instructions about ${decision.label.toLocaleLowerCase('en-US')} be resolved?`
+    }
+    if (contradiction?.category === 'budget') {
+      return 'Which budget range should the brief use?'
     }
     return `Which instruction should the brief follow for ${decision.label.toLocaleLowerCase('en-US')}?`
   }

@@ -27,8 +27,9 @@ Users paste a client request into a browser-based workspace, review its evidence
 - Classifies findings as Confirmed, Unclear, or Missing.
 - Produces an editable brief, deliverables checklist, prioritised client questions, and readiness indicator.
 - Provides Markdown copy and download, plus browser print options.
-- Runs as a browser-only application using React, TypeScript, Vite, and Tailwind CSS.
-- Core application use does not require an AI API, backend, database, or signup.
+- Runs as a web application using React, TypeScript, Vite, and Tailwind CSS, hosted on Vercel with History API SPA routing.
+- Supports local guest workspace mode without signup or cloud configuration; core analysis does not require an AI API or external LLM.
+- Round 3 commitments extend the MVP with: (1) context-aware deterministic requirement analysis keeping clarification provenance separate from immutable original requests, (2) persistent authenticated project workspaces via Supabase Auth (email/password) and PostgreSQL, and (3) controlled project sharing and comments with server-enforced `viewer`, `commenter`, and `editor` roles.
 - Product goals about fewer unsupported assumptions and faster intake are not measured performance claims.
 
 ## Brand Commitments
