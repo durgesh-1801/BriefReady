@@ -10,6 +10,9 @@ interface ProjectsPageProps {
   corruptedCount: number
   warnings: readonly string[]
   loadError: string | null
+  openError?: string | null
+  onRetryOpenProject?: () => void
+  onDismissOpenError?: () => void
   activeProjectId: string | null
   storageMode?: ProjectStorageMode
   userEmail?: string | null
@@ -34,6 +37,9 @@ export function ProjectsPage({
   corruptedCount,
   warnings,
   loadError,
+  openError = null,
+  onRetryOpenProject,
+  onDismissOpenError,
   activeProjectId,
   storageMode = 'local-guest',
   userEmail = null,
@@ -309,6 +315,37 @@ export function ProjectsPage({
       {loadError && (
         <div role="alert" className="rounded-[6px] border border-[#C26458]/45 bg-[#141417] px-4 py-3 text-[13px] text-[#D48379]">
           {loadError}
+        </div>
+      )}
+
+      {openError && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-[6px] border border-[#C26458]/50 bg-[#141417] px-4 py-3 text-[13px] text-[#D48379] sm:flex-row sm:items-center sm:justify-between"
+        >
+          <span>{openError}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {onRetryOpenProject && (
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-8 px-2.5 py-1 text-xs"
+                onClick={onRetryOpenProject}
+              >
+                Retry
+              </Button>
+            )}
+            {onDismissOpenError && (
+              <Button
+                type="button"
+                variant="quiet"
+                className="min-h-8 px-2 py-1 text-xs"
+                onClick={onDismissOpenError}
+              >
+                Dismiss
+              </Button>
+            )}
+          </div>
         </div>
       )}
 

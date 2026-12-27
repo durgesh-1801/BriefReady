@@ -36,6 +36,11 @@ import {
 } from './utils/router.ts'
 import { supabaseClient, supabaseEnvState } from './utils/supabaseClient.ts'
 import { createSupabaseProjectRepository } from './utils/supabaseProjectRepository.ts'
+import {
+  navigateToProjectsSequentially,
+  persistAnalysisResult,
+  resolveClearWorkspaceDecision,
+} from './utils/workspaceActions.ts'
 import { initialWorkspaceState, stateToProjectPatch, workspaceReducer } from './utils/workspaceState.ts'
 
 function sectionLabelForRoute(route: AppRoute): string | undefined {
@@ -73,6 +78,8 @@ function App() {
   const [routeLoadState, setRouteLoadState] = useState<RouteLoadState>({ status: 'idle' })
   const [confirmDiscardReload, setConfirmDiscardReload] = useState(false)
   const [confirmDiscardSignOut, setConfirmDiscardSignOut] = useState(false)
+  const [confirmDiscardClear, setConfirmDiscardClear] = useState(false)
+  const [projectOpenError, setProjectOpenError] = useState<{ id: string; view: 'review' | 'brief'; message: string } | null>(null)
   const [authActionError, setAuthActionError] = useState<string | null>(null)
   const [state, dispatch] = useReducer(
     workspaceReducer,
@@ -269,6 +276,8 @@ function App() {
     hydratedProjectIdRef.current = null
     setConfirmDiscardReload(false)
     setConfirmDiscardSignOut(false)
+    setConfirmDiscardClear(false)
+    setProjectOpenError(null)
     setAuthActionError(null)
     workspace.clearActiveProject()
     dispatch({ type: 'cleared' })
@@ -325,12 +334,14 @@ function App() {
   }
 
   const navigateToProjects = () => {
-    if (activeProjectIdValue) {
-      void flushPendingSave()
-    }
     setRouteLoadState({ status: 'idle' })
-    void workspace.refreshList()
+    setProjectOpenError(null)
     setRoute(navigateToPath(formatRoutePath({ name: 'projects' })))
+    void navigateToProjectsSequentially({
+      hasActiveProject: Boolean(activeProjectIdValue),
+      flushPendingSave,
+      refreshList: workspace.refreshList,
+    })
   }
 
   const handleCreateProject = async (name: string) => {
@@ -348,10 +359,15 @@ function App() {
 
   const handleOpenProject = async (id: string, view: 'review' | 'brief') => {
     setRouteLoadState({ status: 'loading' })
+    setProjectOpenError(null)
     try {
       const record = await workspace.openProject(id)
       if (!record) {
+        const message = activeRepository.mode === 'cloud'
+          ? 'This cloud project was not found or access was denied.'
+          : 'This local project does not exist in this browser.'
         setRouteLoadState({ status: 'not-found', projectId: id })
+        setProjectOpenError({ id, view, message })
         return
       }
       const hydratedState = workspaceReducer(initialWorkspaceState, { type: 'project-loaded', record, page: view })
@@ -360,12 +376,15 @@ function App() {
       lastScheduledSignatureRef.current = hydratedSig
       hydratedProjectIdRef.current = record.id
       setConfirmDiscardReload(false)
+      setConfirmDiscardClear(false)
       dispatch({ type: 'project-loaded', record, page: view })
       setRouteLoadState({ status: 'idle' })
+      setProjectOpenError(null)
       setRoute(navigateToPath(formatRoutePath(workspacePageToRoute(view, record.id))))
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not load the selected project.'
       setRouteLoadState({ status: 'error', message })
+      setProjectOpenError({ id, view, message })
     }
   }
 
@@ -409,6 +428,21 @@ function App() {
     }
   }
 
+  const handleClearWorkspace = async (forceDiscard = false) => {
+    const decision = await resolveClearWorkspaceDecision({
+      hasActiveProject: Boolean(workspace.activeProject),
+      hasUnsavedChanges: workspace.hasUnsavedChanges || workspace.saveStatus.kind === 'error',
+      hasConflict: workspace.saveStatus.kind === 'conflict',
+      forceDiscard,
+      flushPendingSave,
+    })
+    if (decision === 'confirm-discard') {
+      setConfirmDiscardClear(true)
+      return
+    }
+    resetActiveWorkspaceState()
+  }
+
   const analyze = () => {
     if (runner.isRunning) return
 
@@ -422,40 +456,53 @@ function App() {
     const reusableClarifications = state.result && state.request === state.result.originalRequest
       ? state.clarifications
       : []
+    const startingState = state
+    const startingProject = workspace.activeProject
 
-    void runner.run(state.request, {
-      ...state.context,
+    void runner.run(startingState.request, {
+      ...startingState.context,
       clarifications: reusableClarifications,
     }).then(async (outcome) => {
       if (outcome.status === 'success') {
-        const nextState = workspaceReducer(state, { type: 'analysis-succeeded', result: outcome.result })
+        const nextState = workspaceReducer(startingState, { type: 'analysis-succeeded', result: outcome.result })
         const patch = stateToProjectPatch(nextState)
         const patchSig = computePatchSignature(patch)
         lastScheduledSignatureRef.current = patchSig
+        setConfirmDiscardClear(false)
         dispatch({ type: 'analysis-succeeded', result: outcome.result })
 
         let targetProjectId = LOCAL_PROJECT_ID
         try {
-          if (workspace.activeProject) {
-            const saved = await workspace.saveNow(workspace.activeProject.id, workspace.activeProject.revision, patch)
-            if (saved) {
-              hydratedProjectIdRef.current = saved.id
-              targetProjectId = saved.id
-            } else {
-              targetProjectId = workspace.activeProject.id
+          const persisted = await persistAnalysisResult({
+            activeProject: startingProject,
+            originalRequest: outcome.result.originalRequest,
+            projectName: deriveDefaultProjectName(outcome.result.originalRequest, outcome.result.projectType),
+            analysisContext: startingState.context,
+            patch,
+            createProject: workspace.createProject,
+            saveNow: workspace.saveNow,
+          })
+          if (persisted.project) {
+            hydratedProjectIdRef.current = persisted.project.id
+            if (persisted.createdNewProject) {
+              lastSavedPatchSignatureRef.current = patchSig
             }
-          } else {
-            const created = await workspace.createProject({
-              name: deriveDefaultProjectName(outcome.result.originalRequest, outcome.result.projectType),
-              draftRequest: outcome.result.originalRequest,
-              analysisContext: state.context,
-            })
-            const saved = await workspace.saveNow(created.id, created.revision, patch)
-            hydratedProjectIdRef.current = (saved ?? created).id
-            targetProjectId = (saved ?? created).id
           }
-        } catch {
-          // Storage failure is surfaced cleanly via saveStatus/listError; analysis stays usable in memory.
+          targetProjectId = persisted.targetProjectId
+        } catch (error) {
+          // Storage failure leaves analysis usable in memory without creating an empty project shell.
+          const message = error instanceof Error ? error.message : 'Could not persist the new analysis.'
+          setAuthActionError(`Analysis completed in memory, but saving failed: ${message}`)
+          if (
+            startingProject &&
+            startingProject.originalRequest.trim().length > 0 &&
+            startingProject.originalRequest !== outcome.result.originalRequest
+          ) {
+            hydratedProjectIdRef.current = null
+            targetProjectId = LOCAL_PROJECT_ID
+          } else {
+            targetProjectId = startingProject?.id ?? LOCAL_PROJECT_ID
+          }
         }
 
         const nextRoute = navigateToPath(formatRoutePath(workspacePageToRoute('review', targetProjectId)))
@@ -463,6 +510,11 @@ function App() {
       } else if (outcome.status === 'invalid' || outcome.status === 'error') {
         dispatch({ type: outcome.status === 'invalid' ? 'analysis-invalid' : 'analysis-failed', message: outcome.message })
       }
+    }).catch((error: unknown) => {
+      const message = error instanceof Error && error.message
+        ? `Analysis failed unexpectedly: ${error.message}`
+        : 'Analysis failed unexpectedly. Please try again.'
+      dispatch({ type: 'analysis-failed', message })
     })
   }
 
@@ -810,6 +862,45 @@ function App() {
         </div>
       )}
 
+      {confirmDiscardClear && (
+        <div
+          role="alert"
+          className="print-hide mb-5 space-y-2.5 rounded-[6px] border border-[#D49A4A]/50 bg-[#141417] px-4 py-3 text-[12px] text-[#D49A4A]"
+        >
+          <p>
+            This workspace has unsaved changes or a revision conflict. Export a backup, keep editing, or confirm discarding them before clearing.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {state.result && (
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-8 px-2.5 py-1 text-xs"
+                onClick={handleExportLocalSnapshot}
+              >
+                Export local copy (.md)
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-8 border-[#C26458]/50 px-2.5 py-1 text-xs text-[#D48379] hover:border-[#C26458]"
+              onClick={() => void handleClearWorkspace(true)}
+            >
+              Discard unsaved &amp; clear
+            </Button>
+            <Button
+              type="button"
+              variant="quiet"
+              className="min-h-8 px-2 py-1 text-xs"
+              onClick={() => setConfirmDiscardClear(false)}
+            >
+              Keep editing
+            </Button>
+          </div>
+        </div>
+      )}
+
       {route.name === 'new-analysis' && rootEntryView === 'checking-session' && (
         <PlaceholderPanel
           label="Checking session"
@@ -845,15 +936,7 @@ function App() {
           onRequestChange={(request) => dispatch({ type: 'request-changed', request })}
           onContextChange={(context) => dispatch({ type: 'context-changed', context })}
           onSelectSample={(request) => dispatch({ type: 'sample-selected', request })}
-          onClear={() => {
-            if (workspace.activeProject) {
-              lastSavedPatchSignatureRef.current = null
-              hydratedProjectIdRef.current = null
-              setConfirmDiscardReload(false)
-              workspace.clearActiveProject()
-            }
-            dispatch({ type: 'cleared' })
-          }}
+          onClear={() => void handleClearWorkspace(false)}
           onAnalyze={analyze}
         />
       )}
@@ -906,6 +989,9 @@ function App() {
           corruptedCount={workspace.corruptedCount}
           warnings={workspace.listWarnings}
           loadError={workspace.listError}
+          openError={projectOpenError?.message ?? null}
+          onRetryOpenProject={projectOpenError ? () => void handleOpenProject(projectOpenError.id, projectOpenError.view) : undefined}
+          onDismissOpenError={projectOpenError ? () => setProjectOpenError(null) : undefined}
           activeProjectId={workspace.activeProject?.id ?? null}
           storageMode={activeRepository.mode}
           userEmail={auth.user?.email ?? null}

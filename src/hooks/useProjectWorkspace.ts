@@ -27,6 +27,11 @@ export interface SaveNowOptions {
   allowQuarantinedOverwrite?: boolean
 }
 
+export interface CreateProjectOptions {
+  /** Keeps the previously active project's draftRequest equal to this value before switching. */
+  restorePreviousDraftRequest?: string
+}
+
 export interface UseProjectWorkspaceOptions {
   onSaveSucceeded?: (updated: ProjectRecord, savedPatch: ProjectPatch) => void
 }
@@ -42,7 +47,7 @@ export interface UseProjectWorkspaceResult {
   crossTabNotice: CrossTabNotice | null
   hasUnsavedChanges: boolean
   refreshList: () => Promise<void>
-  createProject: (input: CreateProjectInput) => Promise<ProjectRecord>
+  createProject: (input: CreateProjectInput, options?: CreateProjectOptions) => Promise<ProjectRecord>
   openProject: (id: string) => Promise<ProjectRecord | null>
   renameProject: (id: string, name: string, expectedRevision: number) => Promise<ProjectRecord>
   deleteProject: (id: string) => Promise<void>
@@ -313,16 +318,43 @@ export function useProjectWorkspace(
     autosaveQueueRef.current.schedule(patch)
   }, [repository, setDirtySynced, setSaveStatusSynced])
 
-  const createProject = useCallback(async (input: CreateProjectInput) => {
+  const createProject = useCallback(async (input: CreateProjectInput, createOptions?: CreateProjectOptions) => {
     const epoch = workspaceEpochRef.current
     const targetRepo = repository
-    if (activeProjectRef.current) {
+    const previous = activeProjectRef.current
+    if (previous) {
+      if (createOptions?.restorePreviousDraftRequest !== undefined) {
+        const preservedDraft = createOptions.restorePreviousDraftRequest
+        autosaveQueueRef.current?.transformPending((pendingPatch) => ({
+          ...pendingPatch,
+          draftRequest: preservedDraft,
+          ...(previous.originalRequest ? { originalRequest: previous.originalRequest } : {}),
+        }))
+      }
       const flushed = await flushPendingSave()
       if (!flushed) {
         throw new RepositoryError(
           'storage-unavailable',
           'Could not save pending changes to the current project. Retry saving or export a backup before creating another project.',
         )
+      }
+      // If an earlier autosave already persisted the edited draftRequest onto the
+      // previous project, restore it cleanly without touching unrelated fields.
+      const latest = activeProjectRef.current
+      if (
+        latest &&
+        createOptions?.restorePreviousDraftRequest !== undefined &&
+        latest.draftRequest !== createOptions.restorePreviousDraftRequest
+      ) {
+        const restored = await saveNow(latest.id, latest.revision, {
+          draftRequest: createOptions.restorePreviousDraftRequest,
+        })
+        if (!restored) {
+          throw new RepositoryError(
+            'storage-unavailable',
+            'Could not preserve the previous project draft before creating the new project.',
+          )
+        }
       }
     }
     const created = await targetRepo.create(input)
@@ -333,7 +365,7 @@ export function useProjectWorkspace(
     setSaveStatusSynced({ kind: 'saved', updatedAt: created.updatedAt, revision: created.revision }, targetRepo)
     await refreshList()
     return created
-  }, [flushPendingSave, refreshList, repository, setActiveProjectSynced, setCrossTabSynced, setDirtySynced, setSaveStatusSynced])
+  }, [flushPendingSave, refreshList, repository, saveNow, setActiveProjectSynced, setCrossTabSynced, setDirtySynced, setSaveStatusSynced])
 
   const openProject = useCallback(async (id: string) => {
     const epoch = workspaceEpochRef.current

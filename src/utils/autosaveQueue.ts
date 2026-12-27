@@ -94,6 +94,16 @@ export class AutosaveQueue<TPatch> {
     this.hasFailed = false
   }
 
+  /** Rewrites any queued pending or failed patch in place (e.g., isolating draftRequest before switching projects). */
+  transformPending(transform: (patch: TPatch) => TPatch): void {
+    if (this.hasPending && this.pending !== null) {
+      this.pending = transform(this.pending)
+    }
+    if (this.hasFailed && this.failedPatch !== null) {
+      this.failedPatch = transform(this.failedPatch)
+    }
+  }
+
   dispose(): void {
     this.disposed = true
     this.cancel()
