@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AuthStatus } from '../hooks/useAuth.ts'
 import type { SaveStatus } from '../hooks/useProjectWorkspace.ts'
 import { formatReadableTimestamp } from '../utils/formatTimestamp.ts'
@@ -149,6 +149,102 @@ function ModeStatusLabel({
   )
 }
 
+function MobileAccountMenu({
+  userEmail,
+  onSignOut,
+}: {
+  userEmail: string
+  onSignOut?: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const signOutButtonRef = useRef<HTMLButtonElement | null>(null)
+
+  const initial = (userEmail.trim()[0] ?? 'U').toUpperCase()
+
+  useEffect(() => {
+    if (!open) return
+    const handlePointerDown = (event: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (open) {
+      signOutButtonRef.current?.focus()
+    }
+  }, [open])
+
+  return (
+    <div ref={containerRef} className="relative lg:hidden">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={`Account menu for ${userEmail}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls="mobile-account-menu"
+        onClick={() => setOpen((prev) => !prev)}
+        className="flex min-h-8 items-center gap-1.5 rounded-[6px] border border-[#222225] bg-[#141417] px-2 text-[12px] font-medium text-[#ECECEF] transition-colors hover:border-[#323236] hover:bg-[#18181B]"
+      >
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[#4E8A6E]" />
+        <span aria-hidden="true" className="font-mono text-[11px]">{initial}</span>
+      </button>
+
+      {open && (
+        <div
+          id="mobile-account-menu"
+          role="menu"
+          aria-label="Account options"
+          className="absolute right-0 top-full z-40 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-[6px] border border-[#222225] bg-[#141417] p-3 shadow-lg"
+        >
+          <div className="space-y-1 pb-2.5">
+            <p className="flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[#4E8A6E]">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-[#4E8A6E]" />
+              Cloud account
+            </p>
+            <p className="break-all font-mono text-[11px] leading-4 text-[#ECECEF]">
+              {userEmail}
+            </p>
+          </div>
+          {onSignOut && (
+            <div className="border-t border-[#222225] pt-2">
+              <button
+                ref={signOutButtonRef}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false)
+                  onSignOut()
+                }}
+                className="flex min-h-9 w-full items-center rounded-[6px] px-2.5 text-left text-[13px] font-medium text-[#ECECEF] transition-colors hover:bg-[#18181B]"
+              >
+                Sign out
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function HeaderSaveStatus({ status }: { status?: SaveStatus }) {
   if (!status || status.kind === 'idle') return null
   if (status.kind === 'saving') {
@@ -252,14 +348,14 @@ export function AppShell({
               <span className="mx-2 text-[#323236]">/</span>
               <span className="font-medium text-[#ECECEF]">{currentLabel}</span>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <HeaderSaveStatus status={saveStatus} />
               {onOpenProjects && (
                 <button
                   type="button"
                   aria-current={isProjectsActive ? 'page' : undefined}
                   onClick={onOpenProjects}
-                  className={`rounded-[6px] px-2 py-1 text-[12px] font-medium transition-colors lg:hidden ${
+                  className={`shrink-0 rounded-[6px] px-2 py-1 text-[12px] font-medium transition-colors lg:hidden ${
                     isProjectsActive ? 'bg-[#18181B] text-[#ECECEF]' : 'text-[#8A8A91] hover:text-[#ECECEF]'
                   }`}
                 >
@@ -267,11 +363,16 @@ export function AppShell({
                 </button>
               )}
               {currentNumber ? (
-                <div className="font-mono text-xs tabular-nums text-[#8A8A91]" aria-label={`Workspace section ${currentNumber} of 03`}>
+                <div className="shrink-0 font-mono text-xs tabular-nums text-[#8A8A91]" aria-label={`Workspace section ${currentNumber} of 03`}>
                   {currentNumber}<span className="mx-1.5 text-[#323236]">/</span>03
                 </div>
               ) : (
-                <div className="font-mono text-[11px] text-[#8A8A91]">{currentLabel}</div>
+                <div className={`${authStatus === 'authenticated' && userEmail ? 'hidden sm:block' : ''} shrink-0 font-mono text-[11px] text-[#8A8A91]`}>
+                  {currentLabel}
+                </div>
+              )}
+              {authStatus === 'authenticated' && userEmail && (
+                <MobileAccountMenu userEmail={userEmail} onSignOut={onSignOut} />
               )}
             </div>
           </div>
