@@ -410,9 +410,11 @@ export function ProjectsPage({
 
       {projects.length === 0 ? (
         <PlaceholderPanel
-          label="Empty workspace"
-          heading="No local projects yet"
-          description="Create a project above or run an analysis from New analysis to automatically save a local guest workspace in this browser."
+          label={isCloudMode ? 'Empty cloud workspace' : 'Empty workspace'}
+          heading={isCloudMode ? 'No cloud projects yet' : 'No local projects yet'}
+          description={isCloudMode
+            ? 'Create a project above or run an analysis from New analysis to save a private workspace to your Supabase account.'
+            : 'Create a project above or run an analysis from New analysis to automatically save a local guest workspace in this browser.'}
         />
       ) : (
         <div className="space-y-4">
@@ -435,7 +437,7 @@ export function ProjectsPage({
 
           {filteredProjects.length === 0 ? (
             <p className="rounded-[6px] border border-[#222225] bg-[#141417] px-4 py-5 text-[13px] text-[#8A8A91]">
-              No local projects match &ldquo;{searchQuery}&rdquo;.
+              {isCloudMode ? 'No cloud projects match' : 'No local projects match'} &ldquo;{searchQuery}&rdquo;.
             </p>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

@@ -956,6 +956,8 @@ function App() {
           <GeneratedBriefPage
             result={state.result}
             analysisStale={state.analysisStale}
+            storageMode={activeRepository.mode}
+            hasPersistedProject={Boolean(workspace.activeProject)}
             clarifications={state.clarifications}
             generated={state.generatedBrief}
             editable={state.editableBrief}

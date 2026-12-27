@@ -40,6 +40,8 @@ interface CitationItem {
 interface GeneratedBriefPageProps {
   result: AnalysisResult | null
   analysisStale?: boolean
+  storageMode?: 'local-guest' | 'cloud'
+  hasPersistedProject?: boolean
   clarifications?: readonly ClientClarification[]
   generated: GeneratedBriefDocument | null
   editable: EditableBriefDocument | null
@@ -865,6 +867,8 @@ function EvidenceInspectorRail({
 export function GeneratedBriefPage({
   result,
   analysisStale = false,
+  storageMode = 'local-guest',
+  hasPersistedProject = false,
   clarifications,
   generated,
   editable,
@@ -981,7 +985,11 @@ export function GeneratedBriefPage({
           <div className="min-w-0">
             <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[#ECECEF]">Generated brief</h1>
             <p className="mt-1 text-[13px] leading-5 text-[#8A8A91]">
-              Edits stay in this browser session and are not saved automatically. Export the workspace before leaving.
+              {hasPersistedProject
+                ? storageMode === 'cloud'
+                  ? 'Changes autosave to your private Supabase workspace. Check the save status in the header, or export as Markdown anytime.'
+                  : 'Changes autosave locally in this browser only (not synced to the cloud). Export the workspace as Markdown before clearing browser data.'
+                : 'Edits stay in this browser session and are not saved automatically. Export the workspace before leaving.'}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap">

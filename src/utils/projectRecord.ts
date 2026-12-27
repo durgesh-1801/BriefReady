@@ -136,12 +136,26 @@ export function validateProjectName(raw: string): { valid: true; name: string } 
 }
 
 export function deriveDefaultProjectName(request: string, projectType?: ProjectType): string {
+  const maxDefaultNameLength = 60
   const firstLine = request
     .split(/\r?\n/u)
     .map((line) => line.trim())
     .find((line) => line.length > 0 && !/^(?:from|to|cc|subject):/iu.test(line))
   if (firstLine) {
-    const cleaned = firstLine.replace(/\s+/gu, ' ').slice(0, 60).trim()
+    const normalized = firstLine.replace(/\s+/gu, ' ')
+    let cleaned: string
+    if (normalized.length <= maxDefaultNameLength) {
+      cleaned = normalized
+    } else {
+      const slice = normalized.slice(0, maxDefaultNameLength)
+      if (normalized[maxDefaultNameLength] === ' ') {
+        cleaned = slice.trimEnd()
+      } else {
+        const lastSpace = slice.lastIndexOf(' ')
+        cleaned = (lastSpace >= 4 ? slice.slice(0, lastSpace) : slice).trimEnd()
+      }
+      cleaned = cleaned.replace(/[,;:\s]+$/u, '')
+    }
     if (cleaned.length >= 4) return cleaned
   }
   if (projectType && projectType !== 'unknown') {

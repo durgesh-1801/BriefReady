@@ -226,7 +226,6 @@ export function AppShell({
           </div>
         )}
         <div className="mt-auto border-t border-[#222225] px-2 pt-4">
-          <p className="text-[11px] text-[#8A8A91]">Khushi · Durgesh · Kaustav</p>
           <ModeStatusLabel
             state={supabaseEnvState}
             authStatus={authStatus}
