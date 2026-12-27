@@ -3,11 +3,59 @@ import type { AuthSessionSnapshot, AuthUser } from './authService.ts'
 export type AuthStatus = 'guest-unavailable' | 'loading' | 'unauthenticated' | 'authenticated'
 
 export const AUTH_RECOVERY_SESSION_KEY = 'briefready:auth:recovery'
+export const GUEST_SESSION_KEY = 'briefready:guest-session'
+
+export type RootEntryView = 'checking-session' | 'auth' | 'workspace'
 
 export interface RecoveryStorageLike {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
   removeItem(key: string): void
+}
+
+export function setGuestSessionFlag(storage: RecoveryStorageLike | null, active: boolean): void {
+  if (!storage) return
+  try {
+    if (active) {
+      storage.setItem(GUEST_SESSION_KEY, '1')
+    } else {
+      storage.removeItem(GUEST_SESSION_KEY)
+    }
+  } catch {
+    // Ignore storage access errors (private browsing/quota).
+  }
+}
+
+export function hasGuestSessionFlag(storage: RecoveryStorageLike | null): boolean {
+  if (!storage) return false
+  try {
+    return storage.getItem(GUEST_SESSION_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Pure resolver for the root route (`/`) entry view.
+ * Avoids redirect loops and waits for Supabase session restoration before choosing.
+ */
+export function resolveRootEntryView(params: {
+  authStatus: AuthStatus
+  isRecoveryMode: boolean
+  guestSessionActive: boolean
+}): RootEntryView {
+  // Password recovery must never expose the workspace prematurely.
+  if (params.isRecoveryMode) return 'auth'
+  // Wait for Supabase to finish restoring any existing session.
+  if (params.authStatus === 'loading') return 'checking-session'
+  // Valid authenticated session opens the existing workspace directly.
+  if (params.authStatus === 'authenticated') return 'workspace'
+  // When Supabase is unavailable (missing/invalid env), preserve local guest mode automatically.
+  if (params.authStatus === 'guest-unavailable') return 'workspace'
+  // Explicit guest opt-in launches the existing guest workspace without breaking local persistence.
+  if (params.guestSessionActive) return 'workspace'
+  // Default unauthenticated root entry is auth-first.
+  return 'auth'
 }
 
 export interface AuthLifecycleState {

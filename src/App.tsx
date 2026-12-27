@@ -4,6 +4,11 @@ import { Button } from './components/Button.tsx'
 import { PlaceholderPanel } from './components/PlaceholderPanel.tsx'
 import { useAuth } from './hooks/useAuth.ts'
 import { useProjectWorkspace } from './hooks/useProjectWorkspace.ts'
+import {
+  hasGuestSessionFlag,
+  resolveRootEntryView,
+  setGuestSessionFlag,
+} from './utils/authLifecycle.ts'
 import { AnalysisReviewPage } from './pages/AnalysisReviewPage.tsx'
 import { AuthPage } from './pages/AuthPage.tsx'
 import { GeneratedBriefPage } from './pages/GeneratedBriefPage.tsx'
@@ -51,8 +56,20 @@ type RouteLoadState =
   | { status: 'not-found'; projectId: string }
   | { status: 'error'; message: string }
 
+function readBrowserSessionStorage(): Storage | null {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return null
+    return window.sessionStorage
+  } catch {
+    return null
+  }
+}
+
 function App() {
   const [route, setRoute] = useState<AppRoute>(() => readBrowserRoute())
+  const [guestSessionActive, setGuestSessionActive] = useState<boolean>(() =>
+    hasGuestSessionFlag(readBrowserSessionStorage()),
+  )
   const [routeLoadState, setRouteLoadState] = useState<RouteLoadState>({ status: 'idle' })
   const [confirmDiscardReload, setConfirmDiscardReload] = useState(false)
   const [confirmDiscardSignOut, setConfirmDiscardSignOut] = useState(false)
@@ -272,6 +289,8 @@ function App() {
       setAuthActionError(`Sign out failed: ${outcome.message}. Your authenticated workspace has been retained.`)
       return
     }
+    setGuestSessionFlag(readBrowserSessionStorage(), false)
+    setGuestSessionActive(false)
     resetActiveWorkspaceState()
     setRoute(navigateToPath(formatRoutePath({ name: 'new-analysis' })))
   }
@@ -279,8 +298,16 @@ function App() {
   const handleAuthenticated = () => {
     // Always reset in-memory workspace state on explicit sign-in completion so
     // cloud autosave cannot target a stale local or prior-account project ID.
+    setGuestSessionFlag(readBrowserSessionStorage(), false)
+    setGuestSessionActive(false)
     resetActiveWorkspaceState()
     navigateToProjects()
+  }
+
+  const handleContinueAsGuest = () => {
+    setGuestSessionFlag(readBrowserSessionStorage(), true)
+    setGuestSessionActive(true)
+    navigateWorkspacePage('new-analysis', LOCAL_PROJECT_ID)
   }
 
   const handleMigrateLocalProjects = async (
@@ -439,7 +466,24 @@ function App() {
     })
   }
 
-  const activePage = routeToWorkspacePage(route)
+  const rootEntryView = route.name === 'new-analysis'
+    ? resolveRootEntryView({
+        authStatus: auth.status,
+        isRecoveryMode: auth.isRecoveryMode,
+        guestSessionActive,
+      })
+    : null
+
+  const activePage = rootEntryView && rootEntryView !== 'workspace'
+    ? null
+    : routeToWorkspacePage(route)
+  const effectiveSectionLabel =
+    rootEntryView === 'checking-session'
+      ? 'Checking session'
+      : rootEntryView === 'auth'
+        ? (auth.isRecoveryMode ? 'Reset password' : 'Sign in')
+        : sectionLabelForRoute(route)
+
   const isInvalidProjectIdRoute =
     (route.name === 'project-review' || route.name === 'project-brief') &&
     route.projectId !== LOCAL_PROJECT_ID &&
@@ -531,14 +575,20 @@ function App() {
   return (
     <AppShell
       activePage={activePage}
-      activeSectionLabel={sectionLabelForRoute(route)}
+      activeSectionLabel={effectiveSectionLabel}
       activeProjectName={workspace.activeProject?.name ?? null}
       hasResult={state.result !== null}
       saveStatus={workspace.saveStatus}
       supabaseEnvState={supabaseEnvState}
       authStatus={auth.status}
       userEmail={auth.user?.email ?? null}
-      onNavigate={(page) => navigateWorkspacePage(page)}
+      onNavigate={(page) => {
+        if (rootEntryView === 'auth' && page === 'new-analysis') {
+          handleContinueAsGuest()
+          return
+        }
+        navigateWorkspacePage(page)
+      }}
       onOpenProjects={navigateToProjects}
       onOpenSignIn={supabaseClient ? () => navigateToAuth('sign-in') : undefined}
       onSignOut={auth.status === 'authenticated' ? () => void handleSignOut() : undefined}
@@ -760,7 +810,31 @@ function App() {
         </div>
       )}
 
-      {route.name === 'new-analysis' && (
+      {route.name === 'new-analysis' && rootEntryView === 'checking-session' && (
+        <PlaceholderPanel
+          label="Checking session"
+          heading="Restoring authentication session..."
+          description="Checking whether you already have an active cloud session before loading your workspace."
+        />
+      )}
+      {route.name === 'new-analysis' && rootEntryView === 'auth' && (
+        <AuthPage
+          mode={auth.isRecoveryMode ? 'reset-password' : 'sign-in'}
+          configured={Boolean(supabaseClient)}
+          envState={supabaseEnvState}
+          isRecoveryMode={auth.isRecoveryMode}
+          isAuthenticated={auth.status === 'authenticated'}
+          currentEmail={auth.user?.email ?? null}
+          onSwitchMode={(nextMode) => navigateToAuth(nextMode)}
+          onSignIn={auth.signIn}
+          onSignUp={auth.signUp}
+          onRequestReset={auth.requestPasswordReset}
+          onUpdatePassword={auth.updatePassword}
+          onAuthenticated={handleAuthenticated}
+          onContinueAsGuest={handleContinueAsGuest}
+        />
+      )}
+      {route.name === 'new-analysis' && rootEntryView === 'workspace' && (
         <NewAnalysisPage
           request={state.request}
           context={state.context}
@@ -870,7 +944,7 @@ function App() {
           onRequestReset={auth.requestPasswordReset}
           onUpdatePassword={auth.updatePassword}
           onAuthenticated={handleAuthenticated}
-          onContinueAsGuest={() => navigateWorkspacePage('new-analysis', LOCAL_PROJECT_ID)}
+          onContinueAsGuest={handleContinueAsGuest}
         />
       )}
       {route.name === 'share' && (

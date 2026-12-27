@@ -73,7 +73,7 @@ export function AuthPage({
           </ul>
         )}
         <Button type="button" variant="primary" onClick={onContinueAsGuest}>
-          Continue in local guest mode
+          Continue as Guest
         </Button>
       </div>
     )
@@ -305,10 +305,13 @@ export function AuthPage({
         </div>
       </form>
 
-      <div className="flex justify-center">
-        <Button type="button" variant="quiet" onClick={onContinueAsGuest}>
-          Continue in local guest mode
+      <div className="space-y-2">
+        <Button type="button" variant="secondary" className="w-full" onClick={onContinueAsGuest}>
+          Continue as Guest
         </Button>
+        <p className="text-center text-[11px] leading-4 text-[#8A8A91]">
+          Use BriefReady immediately with local browser storage. Guest projects are saved in this browser and never uploaded automatically.
+        </p>
       </div>
     </div>
   )
