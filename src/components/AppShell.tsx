@@ -24,10 +24,10 @@ interface AppShellProps {
   children: ReactNode
 }
 
-const NAV_ITEMS: readonly { id: WorkspacePage; label: string; number: string }[] = [
-  { id: 'new-analysis', label: 'New analysis', number: '01' },
-  { id: 'review', label: 'Analysis review', number: '02' },
-  { id: 'brief', label: 'Generated brief', number: '03' },
+const NAV_ITEMS: readonly { id: WorkspacePage; label: string; mobileLabel: string; number: string }[] = [
+  { id: 'new-analysis', label: 'New analysis', mobileLabel: 'New', number: '01' },
+  { id: 'review', label: 'Analysis review', mobileLabel: 'Review', number: '02' },
+  { id: 'brief', label: 'Generated brief', mobileLabel: 'Brief', number: '03' },
 ]
 
 function Brand() {
@@ -50,7 +50,7 @@ function Navigation({
   const activeIndex = activePage ? NAV_ITEMS.findIndex((item) => item.id === activePage) : -1
 
   return (
-    <nav aria-label="Workspace navigation" className={mobile ? 'scrollbar-subtle flex gap-1 overflow-x-auto px-3 pb-2' : 'space-y-0.5'}>
+    <nav aria-label="Workspace navigation" className={mobile ? 'flex gap-1 px-3 pb-2' : 'space-y-0.5'}>
       {NAV_ITEMS.map((item, index) => {
         const active = item.id === activePage
         const completed = hasResult && activeIndex >= 0 && index < activeIndex
@@ -58,10 +58,11 @@ function Navigation({
           <button
             key={item.id}
             type="button"
+            aria-label={mobile ? item.label : undefined}
             aria-current={active ? 'page' : undefined}
             onClick={() => onNavigate(item.id)}
             className={mobile
-              ? `flex min-h-9 flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[12px] font-medium transition-[border-color,opacity,background-color] duration-150 ${
+              ? `flex min-h-9 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-[6px] px-2 text-[12px] font-medium transition-[border-color,opacity,background-color] duration-150 ${
                   active
                     ? 'border border-[#222225] bg-[#18181B] text-[#ECECEF]'
                     : 'border border-transparent text-[#8A8A91] hover:text-[#ECECEF]'
@@ -78,7 +79,7 @@ function Navigation({
                   {item.number}
                 </span>
               )}
-              <span>{item.label}</span>
+              <span>{mobile ? item.mobileLabel : item.label}</span>
             </span>
             {!mobile && active && (
               <span aria-hidden="true" className="size-1.5 rounded-full bg-[#D49A4A]" />
@@ -329,7 +330,7 @@ export function AppShell({
             onOpenSignIn={onOpenSignIn}
             onSignOut={onSignOut}
           />
-          <p className="mt-1 font-mono text-[10px] text-[#8A8A91]/70">v1.1.0</p>
+          <p className="mt-1 font-mono text-[10px] text-[#8A8A91]">v1.1.0</p>
         </div>
       </aside>
 

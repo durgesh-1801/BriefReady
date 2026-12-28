@@ -25,7 +25,7 @@ describe('UI semantic text contrast', () => {
   it('keeps muted normal text above WCAG AA on its workspace surfaces', async () => {
     const css = await readFile(new URL('../src/styles/index.css', import.meta.url), 'utf8')
     const mutedText = readThemeColor(css, 'ink-muted')
-    const backgrounds = ['canvas', 'paper', 'paper-muted']
+    const backgrounds = ['canvas', 'sidebar', 'paper', 'paper-muted']
 
     for (const backgroundName of backgrounds) {
       const background = readThemeColor(css, backgroundName)

@@ -440,7 +440,7 @@ export function ProjectsPage({
               {isCloudMode ? 'No cloud projects match' : 'No local projects match'} &ldquo;{searchQuery}&rdquo;.
             </p>
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {filteredProjects.map((project) => {
                 const isActive = project.id === activeProjectId
                 const isEditing = editingId === project.id
@@ -454,7 +454,7 @@ export function ProjectsPage({
                       isActive ? 'border-[#323236]' : 'border-[#222225]'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-start justify-between gap-2">
                       <span className={`rounded-[4px] border border-[#222225] bg-[#0E0E10] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em] ${
                         project.storageMode === 'cloud' ? 'text-[#4E8A6E]' : 'text-[#8A8A91]'
                       }`}>
@@ -543,7 +543,7 @@ export function ProjectsPage({
                       </div>
                     )}
 
-                    <div className="mt-auto pt-4">
+                    <div className="mt-auto min-w-0 pt-4">
                       {isConfirmingDelete ? (
                         <div className="space-y-2 rounded-[6px] border border-[#C26458]/45 bg-[#0E0E10] p-2.5">
                           <p className="text-[11px] text-[#D48379]">
@@ -551,7 +551,7 @@ export function ProjectsPage({
                               ? `Delete “${project.name}” permanently from your cloud workspace?`
                               : `Delete “${project.name}” permanently from this browser?`}
                           </p>
-                          <div className="flex items-center gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
                             <Button
                               type="button"
                               variant="secondary"
@@ -573,7 +573,7 @@ export function ProjectsPage({
                           </div>
                         </div>
                       ) : (
-                        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#222225] pt-3">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-[#222225] pt-3">
                           <Button
                             type="button"
                             variant="secondary"
