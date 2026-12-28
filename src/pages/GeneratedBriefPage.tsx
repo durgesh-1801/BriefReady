@@ -218,7 +218,7 @@ function GeneratedEntryList({
                     key={`${ev.start}-${ev.end}-${tag}`}
                     type="button"
                     onClick={() => onSelectTag(tag)}
-                    className={`inline-flex items-center rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] transition-[border-color,opacity] duration-150 ${
+                    className={`inline-flex min-h-6 min-w-6 items-center justify-center rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] transition-[border-color,opacity] duration-150 ${
                       active
                         ? 'border-[#ECECEF] bg-[#18181B] text-[#ECECEF]'
                         : 'border-[#222225] bg-[#0E0E10] text-[#8A8A91] hover:border-[#323236] hover:text-[#ECECEF]'
@@ -367,8 +367,8 @@ function ClarificationAnswerBox({
 
   return (
     <div className="mt-3 rounded-[6px] border border-[#222225] bg-[#111113]/60 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8A8A91]">
-        <span className="font-mono uppercase tracking-[0.08em]">Client clarification · Separate provenance</span>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-[11px] text-[#8A8A91]">
+        <span className="min-w-0 break-words font-mono uppercase tracking-[0.08em]">Client clarification · Separate provenance</span>
         {existing && (
           <span>Recorded by {existing.author} · {formatReadableTimestamp(existing.timestamp)}</span>
         )}
@@ -402,7 +402,7 @@ function ClarificationAnswerBox({
                 if (validationError) setValidationError(null)
               }}
               placeholder="Client"
-              className="min-h-8 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-2.5 text-xs text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              className="min-h-8 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-2.5 text-xs text-[#ECECEF] placeholder:text-[#8A8A91] focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
           <div className="space-y-1">
@@ -425,7 +425,7 @@ function ClarificationAnswerBox({
                 if (validationError) setValidationError(null)
               }}
               placeholder="Record answer with separate provenance..."
-              className="min-h-8 w-full min-w-0 rounded-[6px] border border-[#222225] bg-[#0E0E10] px-2.5 text-xs text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              className="min-h-8 w-full min-w-0 rounded-[6px] border border-[#222225] bg-[#0E0E10] px-2.5 text-xs text-[#ECECEF] placeholder:text-[#8A8A91] focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
         </div>
@@ -500,7 +500,7 @@ function ClientQuestionsEditor({
   }
 
   return (
-    <section className="print-surface print-section rounded-[6px] border border-[#222225] bg-[#141417] p-4 sm:p-5" aria-labelledby="client-questions-heading">
+    <section className="print-surface print-section min-w-0 rounded-[6px] border border-[#222225] bg-[#141417] p-4 sm:p-5" aria-labelledby="client-questions-heading">
       <div className="border-b border-[#222225] pb-3.5">
         <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">Next steps</p>
         <h2 id="client-questions-heading" className="mt-1.5 text-[15px] font-semibold tracking-[-0.02em] text-[#ECECEF]">Client questions</h2>
@@ -521,7 +521,7 @@ function ClientQuestionsEditor({
                 {questions.map((question) => {
                   const decisionLabel = result.checklistDecisions.find((decision) => decision.key === question.relatedDecisionId)?.label
                   return (
-                    <li key={question.id} className={`print-question-item py-4 ${question.resolved ? 'opacity-65' : ''}`}>
+                    <li key={question.id} className="print-question-item py-4">
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
                         <label className="print-hide flex min-h-11 min-w-24 items-center gap-2 pt-2 text-xs font-medium text-[#B4B4BC]">
                           <input
@@ -624,7 +624,7 @@ function ClientQuestionsEditor({
             onChange={(event) => setQuestionDraft(event.currentTarget.value)}
             rows={2}
             placeholder="Write a question for your own planning..."
-            className="min-h-16 min-w-0 resize-y rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 py-2 text-[13px] leading-6 text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none"
+            className="min-h-16 min-w-0 resize-y rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 py-2 text-[13px] leading-6 text-[#ECECEF] placeholder:text-[#8A8A91] focus:border-[#ECECEF] focus:outline-none"
           />
           <label htmlFor="new-client-question-priority" className="sr-only">Question priority</label>
           <select
@@ -673,7 +673,7 @@ function DeliverablesChecklistEditor({
   }
 
   return (
-    <section className="print-surface print-section rounded-[6px] border border-[#222225] bg-[#141417] p-4 sm:p-5" aria-labelledby="deliverables-checklist-heading">
+    <section className="print-surface print-section min-w-0 rounded-[6px] border border-[#222225] bg-[#141417] p-4 sm:p-5" aria-labelledby="deliverables-checklist-heading">
       <div className="flex flex-col gap-3 border-b border-[#222225] pb-3.5 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">Project tracking</p>
@@ -711,7 +711,7 @@ function DeliverablesChecklistEditor({
                   type="checkbox"
                   checked={item.completed}
                   onChange={() => onToggle(item.id)}
-                  aria-label={`${item.completed ? 'Mark' : 'Mark'} ${item.description} ${item.completed ? 'incomplete' : 'complete'}`}
+                  aria-label={`Mark ${item.description} ${item.completed ? 'incomplete' : 'complete'}`}
                   className="size-4 accent-[#4E8A6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ECECEF]"
                 />
               </label>
@@ -731,7 +731,7 @@ function DeliverablesChecklistEditor({
                   ) : (
                     <span className={`min-w-0 text-[13px] font-medium leading-6 ${item.completed ? 'text-[#8A8A91] line-through' : 'text-[#ECECEF]'}`}>{item.description}</span>
                   )}
-                  <span className="flex shrink-0 items-center gap-2">
+                  <span className="flex shrink-0 flex-wrap items-center gap-2">
                     <StatusBadge status={item.status} />
                     <span className="font-mono text-[10px] text-[#8A8A91]">{item.statusSource === 'engine' ? 'Analysis' : 'Set by you'}</span>
                   </span>
@@ -749,7 +749,7 @@ function DeliverablesChecklistEditor({
                   onChange={(event) => onEditNote(item.id, event.currentTarget.value)}
                   rows={1}
                   placeholder="Add a note..."
-                  className="print-hide mt-1 block min-h-11 w-full resize-y rounded-[6px] border border-[#222225] bg-[#0E0E10] px-2.5 py-1.5 text-xs leading-5 text-[#B4B4BC] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none"
+                  className="print-hide mt-1 block min-h-11 w-full resize-y rounded-[6px] border border-[#222225] bg-[#0E0E10] px-2.5 py-1.5 text-xs leading-5 text-[#B4B4BC] placeholder:text-[#8A8A91] focus:border-[#ECECEF] focus:outline-none"
                 />
                 {item.note && <p className="print-only hidden mt-2 whitespace-pre-wrap text-xs leading-5 text-[#B4B4BC]">Note: {item.note}</p>}
               </div>
@@ -769,7 +769,7 @@ function DeliverablesChecklistEditor({
             value={descriptionDraft}
             onChange={(event) => setDescriptionDraft(event.currentTarget.value)}
             placeholder="Describe a follow-up item..."
-            className="min-h-9 min-w-0 rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none"
+            className="min-h-9 min-w-0 rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91] focus:border-[#ECECEF] focus:outline-none"
           />
           <label className="sr-only" htmlFor="new-checklist-status">User-assigned status</label>
           <select
@@ -844,7 +844,7 @@ function EvidenceInspectorRail({
                     <button
                       type="button"
                       onClick={() => onSelectTag(item.tag)}
-                      className={`flex w-full items-center gap-2 rounded-[6px] border px-2.5 py-2 text-left text-[12px] transition-[border-color,opacity,background-color] duration-150 ${
+                      className={`flex w-full min-w-0 items-center gap-2 rounded-[6px] border px-2.5 py-2 text-left text-[12px] transition-[border-color,opacity,background-color] duration-150 ${
                         isSelected
                           ? 'border-[#323236] bg-[#141417] text-[#ECECEF]'
                           : 'border-transparent text-[#8A8A91] hover:border-[#222225] hover:bg-[#141417] hover:text-[#ECECEF]'
@@ -992,7 +992,7 @@ export function GeneratedBriefPage({
                 : 'Edits stay in this browser session and are not saved automatically. Export the workspace before leaving.'}
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap">
             <Button type="button" variant="secondary" className="whitespace-nowrap" disabled={!hasEdits} onClick={handleReset}>Reset brief edits</Button>
             <Button type="button" variant="secondary" className="whitespace-nowrap" onClick={downloadCurrentMarkdown}>Download .md</Button>
             <Button type="button" variant="secondary" className="whitespace-nowrap" onClick={printCurrentWorkspace}>Print / Save PDF</Button>
@@ -1004,7 +1004,7 @@ export function GeneratedBriefPage({
           <p className="min-w-0 text-[12px] text-[#8A8A91]">
             Reset restores the generated title and brief section text, and removes working notes. Checklist and client question edits are kept.
           </p>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap">
             <Button type="button" variant="quiet" className="whitespace-nowrap border border-[#222225] px-2.5 text-xs" onClick={() => void copyContent('Project brief', (input) => formatProjectBriefMarkdown(input.brief, input.result.originalRequest))}>Copy brief</Button>
             <Button type="button" variant="quiet" className="whitespace-nowrap border border-[#222225] px-2.5 text-xs" onClick={() => void copyContent('Deliverables checklist', (input) => formatChecklistMarkdown(input.checklist, input.result.originalRequest))}>Copy checklist</Button>
             <Button type="button" variant="quiet" className="whitespace-nowrap border border-[#222225] px-2.5 text-xs" onClick={() => void copyContent('Client questions', formatQuestionsMarkdown)}>Copy questions</Button>
@@ -1116,7 +1116,7 @@ export function GeneratedBriefPage({
             onRemoveClarification={onRemoveClarification}
           />
 
-          <section className="print-surface print-section rounded-[6px] border border-[#222225] bg-[#141417] p-4 sm:p-5" aria-labelledby="user-notes-heading">
+          <section className="print-surface print-section min-w-0 rounded-[6px] border border-[#222225] bg-[#141417] p-4 sm:p-5" aria-labelledby="user-notes-heading">
             <div className="border-b border-[#222225] pb-3.5">
               <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">User-authored</p>
               <h2 id="user-notes-heading" className="mt-1.5 text-[15px] font-semibold tracking-[-0.02em] text-[#ECECEF]">Working notes</h2>
@@ -1148,7 +1148,7 @@ export function GeneratedBriefPage({
                 onChange={(event) => setNoteDraft(event.currentTarget.value)}
                 rows={2}
                 placeholder="Write a note for your own follow-up..."
-                className="mt-2 block min-h-16 w-full resize-y rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 py-2 text-[13px] leading-6 text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none"
+                className="mt-2 block min-h-16 w-full resize-y rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 py-2 text-[13px] leading-6 text-[#ECECEF] placeholder:text-[#8A8A91] focus:border-[#ECECEF] focus:outline-none"
               />
               <div className="mt-3 flex justify-end">
                 <Button type="submit" variant="secondary" disabled={noteDraft.trim().length === 0}>Add note</Button>

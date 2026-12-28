@@ -215,7 +215,7 @@ export function AuthPage({
                 if (formError) setFormError(null)
               }}
               placeholder="you@studio.com"
-              className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none"
+              className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91] focus:border-[#ECECEF] focus:outline-none"
             />
           </div>
         )}
@@ -236,7 +236,7 @@ export function AuthPage({
                 if (formError) setFormError(null)
               }}
               placeholder={mode === 'sign-in' ? 'Enter password' : 'At least 8 characters'}
-              className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none"
+              className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91] focus:border-[#ECECEF] focus:outline-none"
             />
           </div>
         )}
@@ -257,7 +257,7 @@ export function AuthPage({
                 if (formError) setFormError(null)
               }}
               placeholder="Re-enter password"
-              className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none"
+              className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91] focus:border-[#ECECEF] focus:outline-none"
             />
           </div>
         )}
@@ -288,31 +288,33 @@ export function AuthPage({
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#222225] pt-3 text-[12px] text-[#8A8A91]">
           {mode !== 'sign-in' && (
-            <button type="button" className="hover:text-[#ECECEF]" onClick={() => { setFormError(null); setStatusMessage(null); onSwitchMode('sign-in') }}>
+            <button type="button" className="inline-flex min-h-8 items-center hover:text-[#ECECEF]" onClick={() => { setFormError(null); setStatusMessage(null); onSwitchMode('sign-in') }}>
               Sign in instead
             </button>
           )}
           {mode !== 'sign-up' && (
-            <button type="button" className="hover:text-[#ECECEF]" onClick={() => { setFormError(null); setStatusMessage(null); onSwitchMode('sign-up') }}>
+            <button type="button" className="inline-flex min-h-8 items-center hover:text-[#ECECEF]" onClick={() => { setFormError(null); setStatusMessage(null); onSwitchMode('sign-up') }}>
               Create account
             </button>
           )}
           {mode === 'sign-in' && (
-            <button type="button" className="hover:text-[#ECECEF]" onClick={() => { setFormError(null); setStatusMessage(null); onSwitchMode('reset-password') }}>
+            <button type="button" className="inline-flex min-h-8 items-center hover:text-[#ECECEF]" onClick={() => { setFormError(null); setStatusMessage(null); onSwitchMode('reset-password') }}>
               Forgot password?
             </button>
           )}
         </div>
       </form>
 
-      <div className="space-y-2">
-        <Button type="button" variant="secondary" className="w-full" onClick={onContinueAsGuest}>
-          Continue as Guest
-        </Button>
-        <p className="text-center text-[11px] leading-4 text-[#8A8A91]">
-          Use BriefReady immediately with local browser storage. Guest projects are saved in this browser and never uploaded automatically.
-        </p>
-      </div>
+      {!isAuthenticated && (
+        <div className="space-y-2">
+          <Button type="button" variant="secondary" className="w-full" onClick={onContinueAsGuest}>
+            Continue as Guest
+          </Button>
+          <p className="text-center text-[11px] leading-4 text-[#8A8A91]">
+            Use BriefReady immediately with local browser storage. Guest projects are saved in this browser and never uploaded automatically.
+          </p>
+        </div>
+      )}
     </div>
   )
 }

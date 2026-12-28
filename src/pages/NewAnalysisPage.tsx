@@ -249,7 +249,7 @@ export function NewAnalysisPage({
               }}
               placeholder={'From: Rohan Mehta <rohan@jaipurcraft.in>\nSubject: Website Redesign / Artisan E-commerce\n\nHi team, Rohan here from Jaipur Craft Co. We need a fast mobile-first checkout with UPI and Razorpay. Budget is ₹15-20L, timeline 12 weeks.'}
               rows={10}
-              className="block min-h-60 w-full resize-y rounded-[6px] border border-[#222225] bg-[#0E0E10] px-4 py-3 font-mono text-[13px] leading-6 text-[#ECECEF] placeholder:text-[#8A8A91]/60 transition-[border-color] duration-150 hover:border-[#323236] focus:border-[#ECECEF] focus:outline-none"
+              className="block min-h-60 w-full resize-y rounded-[6px] border border-[#222225] bg-[#0E0E10] px-4 py-3 font-mono text-[13px] leading-6 text-[#ECECEF] placeholder:text-[#8A8A91] transition-[border-color] duration-150 hover:border-[#323236] focus:border-[#ECECEF] focus:outline-none"
             />
           </div>
 

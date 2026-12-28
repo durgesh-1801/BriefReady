@@ -271,7 +271,7 @@ function RequirementRow({
             ) : firstValidation?.valid && firstEvidence ? (
               <p className="mt-1 truncate text-[12px] text-[#8A8A91]">
                 &ldquo;{firstEvidence.quote}&rdquo;
-                {lineRef && <span className="ml-1.5 font-mono text-[11px] text-[#8A8A91]/80">— Line {lineRef}</span>}
+                {lineRef && <span className="ml-1.5 font-mono text-[11px] text-[#8A8A91]">— Line {lineRef}</span>}
               </p>
             ) : (
               <p className="mt-1 text-[12px] text-[#C26458]">Evidence validation failed</p>
@@ -661,17 +661,16 @@ export function AnalysisReviewPage({
             <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#8A8A91]">
               Findings
             </p>
-            <div role="tablist" aria-label="Filter findings" className="scrollbar-subtle mt-2.5 flex items-center gap-4 overflow-x-auto overflow-y-hidden sm:gap-5">
+            <div role="group" aria-label="Filter findings" className="scrollbar-subtle mt-2.5 flex items-center gap-4 overflow-x-auto overflow-y-hidden sm:gap-5">
               {filterTabs.map((tab) => {
                 const active = filter === tab.id
                 return (
                   <button
                     key={tab.id}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
+                    aria-pressed={active}
                     onClick={() => setFilter(tab.id)}
-                    className={`-mb-px flex min-h-9 shrink-0 items-center gap-1.5 border-b-2 text-[13px] font-medium transition-[border-color,opacity] duration-150 ${
+                    className={`-mb-px flex min-h-9 shrink-0 items-center gap-1.5 border-b-2 text-[13px] font-medium transition-[border-color,opacity] duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#ECECEF] ${
                       active
                         ? 'border-[#ECECEF] text-[#ECECEF]'
                         : 'border-transparent text-[#8A8A91] hover:text-[#ECECEF]'

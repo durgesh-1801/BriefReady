@@ -394,7 +394,7 @@ export function ProjectsPage({
                 if (createError) setCreateError(null)
               }}
               placeholder="e.g. Jaipur Craft Co. Redesign"
-              className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed"
+              className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91] focus:border-[#ECECEF] focus:outline-none disabled:cursor-not-allowed"
             />
           </div>
           <Button type="submit" variant="primary" className="shrink-0" disabled={isCreating}>
@@ -430,7 +430,7 @@ export function ProjectsPage({
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.currentTarget.value)}
                 placeholder="Search projects..."
-                className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91]/60 focus:border-[#ECECEF] focus:outline-none"
+                className="block min-h-9 w-full rounded-[6px] border border-[#222225] bg-[#0E0E10] px-3 text-[13px] text-[#ECECEF] placeholder:text-[#8A8A91] focus:border-[#ECECEF] focus:outline-none"
               />
             </div>
           </div>

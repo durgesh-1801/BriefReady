@@ -126,7 +126,7 @@ function ModeStatusLabel({
           <button
             type="button"
             onClick={onSignOut}
-            className="text-[11px] text-[#8A8A91] underline decoration-[#323236] underline-offset-2 hover:text-[#ECECEF]"
+            className="inline-flex min-h-7 items-center text-[11px] text-[#8A8A91] underline decoration-[#323236] underline-offset-2 hover:text-[#ECECEF]"
           >
             Sign out
           </button>
@@ -141,7 +141,7 @@ function ModeStatusLabel({
         <button
           type="button"
           onClick={onOpenSignIn}
-          className="text-[11px] font-medium text-[#ECECEF] underline decoration-[#323236] underline-offset-2 hover:decoration-[#ECECEF]"
+          className="inline-flex min-h-7 items-center text-[11px] font-medium text-[#ECECEF] underline decoration-[#323236] underline-offset-2 hover:decoration-[#ECECEF]"
         >
           Sign in for cloud sync
         </button>
@@ -257,8 +257,8 @@ function HeaderSaveStatus({ status }: { status?: SaveStatus }) {
   }
   if (status.kind === 'saved') {
     return (
-      <span className="hidden font-mono text-[11px] text-[#4E8A6E] sm:inline" role="status" aria-live="polite">
-        Saved · {formatReadableTimestamp(status.updatedAt)}
+      <span className="shrink-0 font-mono text-[11px] text-[#4E8A6E]" role="status" aria-live="polite">
+        Saved<span className="hidden sm:inline"> · {formatReadableTimestamp(status.updatedAt)}</span>
       </span>
     )
   }
@@ -336,8 +336,8 @@ export function AppShell({
 
       <div className="flex min-w-0 flex-col bg-[#0E0E10]">
         <header className="workspace-navigation border-b border-[#222225] bg-[#0E0E10]">
-          <div className="flex min-h-[52px] items-center justify-between px-4 sm:px-6 lg:px-8">
-            <div className="lg:hidden"><Brand /></div>
+          <div className="flex min-h-[52px] items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
+            <div className="shrink-0 lg:hidden"><Brand /></div>
             <div className="hidden min-w-0 items-center text-[13px] text-[#8A8A91] lg:flex">
               <span>Workspace</span>
               {activeProjectName && (
@@ -364,11 +364,11 @@ export function AppShell({
                 </button>
               )}
               {currentNumber ? (
-                <div className="shrink-0 font-mono text-xs tabular-nums text-[#8A8A91]" aria-label={`Workspace section ${currentNumber} of 03`}>
+                <div className="hidden shrink-0 font-mono text-xs tabular-nums text-[#8A8A91] sm:block" aria-label={`Workspace section ${currentNumber} of 03`}>
                   {currentNumber}<span className="mx-1.5 text-[#323236]">/</span>03
                 </div>
               ) : (
-                <div className={`${authStatus === 'authenticated' && userEmail ? 'hidden sm:block' : ''} shrink-0 font-mono text-[11px] text-[#8A8A91]`}>
+                <div className={`${isProjectsActive ? 'hidden lg:block' : 'hidden sm:block'} shrink-0 font-mono text-[11px] text-[#8A8A91]`}>
                   {currentLabel}
                 </div>
               )}
